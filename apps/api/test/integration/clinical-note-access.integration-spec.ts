@@ -49,6 +49,8 @@ describe("Clinical notes: authorship, the 'treating today' read exception, and t
   };
   const bookFor = (forPatient: string, status: "checked_in" | "confirmed") =>
     prisma.appointment.create({ data: { patientId: forPatient, staffId: doctorA.id, serviceId, scheduledAt: new Date(), durationMinutes: 30, status } }).then((a) => a.id);
+  /** Completing needs a finalized note on the appointment: attach the patient's existing one (note counts unchanged). */
+  const record = (forPatient: string, appointmentId: string) => prisma.clinicalNote.updateMany({ where: { patientId: forPatient }, data: { appointmentId } });
   const setStatus = (cookie: string, appointmentId: string, status: string) =>
     http().patch(`/v1/appointments/${appointmentId}/status`).set("Cookie", cookie).send({ status }).expect(200);
 
@@ -164,6 +166,7 @@ describe("Clinical notes: authorship, the 'treating today' read exception, and t
       await http().patch(`/v1/appointments/${appt}/status`).set("Cookie", cookieB).send({ status: "checked_in" }).expect(403);
       expect((await notesFor(cookieB, p).expect(200)).body).toHaveLength(0);
 
+      await record(p, appt);
       await setStatus(cookieB, appt, "completed");
       expect((await notesFor(cookieB, p).expect(200)).body).toHaveLength(0);
       expect((await notesFor(cookieA, p).expect(200)).body).toHaveLength(1); // the author is unaffected
@@ -181,6 +184,7 @@ describe("Clinical notes: authorship, the 'treating today' read exception, and t
     it("B completing straight from 'confirmed' (no check-in at all) is also B's own doing: nothing unlocks", async () => {
       const p = await patientWithANote("selfcomplete");
       const appt = await bookFor(p, "confirmed");
+      await record(p, appt);
       await setStatus(cookieB, appt, "completed");
       expect((await notesFor(cookieB, p).expect(200)).body).toHaveLength(0);
     });
@@ -196,6 +200,8 @@ describe("Clinical notes: authorship, the 'treating today' read exception, and t
       await status(cookieA, "in_progress").expect(400); // already started: not a valid transition
       expect((await notesFor(cookieB, p).expect(200)).body).toHaveLength(1); // in_progress still counts as "in treatment today"
 
+      await status(cookieA, "completed").expect(400); // not before the consulta is registered
+      await record(p, appt);
       await status(cookieA, "completed").expect(200); // the doctor concludes it
     });
 

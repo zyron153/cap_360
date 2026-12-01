@@ -22,6 +22,6 @@ describe("AppointmentsController.updateStatus — who may move which status", ()
     ["checked_in", "receptionist"], ["in_progress", "doctor"], ["checked_in", "admin"], ["in_progress", "admin"], ["completed", "doctor"],
   ] as const)("allows %s for a %s", async (status, role) => {
     await call(status, [role]);
-    expect(service.updateStatus).toHaveBeenCalledWith("id", { status }, "s1");
+    expect(service.updateStatus).toHaveBeenCalledWith("id", { status }, "s1", role === "admin");
   });
 });

@@ -108,7 +108,7 @@ export class AppointmentsController {
     if (dto.status === "in_progress" && !isAdmin && !user.roles.includes("doctor")) {
       throw new ForbiddenException("Only the doctor can start a consultation");
     }
-    return this.service.updateStatus(id, dto, user.sub);
+    return this.service.updateStatus(id, dto, user.sub, isAdmin);
   }
 
   @Post(":id/invoice")

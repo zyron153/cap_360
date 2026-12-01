@@ -5,6 +5,14 @@
 
 ## Done
 
+- **Sem registo não se conclui a consulta, 2026-12-01 — em `master`, sem deploy.** Concluir passa a exigir uma nota
+  clínica **finalizada** ligada à marcação (um rascunho não conta), a partir de qualquer estado; o admin é a exceção. A API
+  recusa (400) e o botão fica escondido até haver registo (`hasRecord` nas marcações, sem conteúdo da nota). Deixa de
+  existir o caminho em que a receção fechava uma visita sem médico.
+  **Verificação:** unitários das marcações 87/87; typecheck da API e web; integração de acesso a notas verde.
+  `health-plan-renewal` **falha** ao criar a marcação (400 em vez de 201), antes do passo de conclusão — causa por apurar.
+  **Por verificar:** os ecrãs no browser (perfil receção) e a suite e2e.
+
 - **Diagnóstico CID-11 na consulta (fase 1), 2026-12-01 — em `master`, sem deploy.**
   Pesquisa CID-11 (2026-01) no editor da nota, vários diagnósticos (principal/secundário, provisório/confirmado),
   cifrados na nota, visíveis no histórico. **Desligado em staging e produção** até `CID11_ENABLED=true`; em produção só
