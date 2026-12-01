@@ -84,6 +84,26 @@ test("search, add, autosave and finalize a diagnosis", async ({ page, request })
   expect(finalized!.diagnoses).toMatchObject([{ code: "6B00", role: "principal", certainty: "provisional" }]);
 });
 
+test("the diagnosis shows in the patient history, the history list and the next note", async ({ page }) => {
+  await page.goto(`/patients/${patientId}`);
+  const row = page.locator("details").filter({ hasText: "6B00" }).first();
+  await expect(row.locator("summary")).toContainText("6B00");
+  await row.locator("summary").click();
+  await expect(row.getByText(/6B00 — .*ansiedade generalizada/i)).toBeVisible();
+
+  await page.goto("/records");
+  await page.getByRole("tab", { name: "Histórico" }).or(page.getByRole("button", { name: "Histórico" })).first().click();
+  await expect(page.getByRole("link").filter({ hasText: "E2E Diagnostico CID" }).filter({ hasText: "6B00" }).first()).toBeVisible();
+
+  await page.goto(`/records/note?patientId=${patientId}`);
+  const card = page.getByRole("region", { name: "Diagnóstico da sessão anterior" });
+  await expect(search(page)).toBeVisible(); // the editor has loaded
+  // Below xl the patient context is folded behind a button.
+  const fold = page.getByRole("button", { name: /Contexto do paciente/ });
+  if (await fold.isVisible()) await fold.click();
+  await expect(card.getByText(/6B00 — /)).toBeVisible();
+});
+
 test("repeat the previous diagnoses, add another, move the principal and confirm", async ({ page, request }) => {
   await createNote(request, { diagnoses: [{ code: "6B00", role: "principal", certainty: "confirmed" }] });
   const draft = await createNote(request, { draft: true });

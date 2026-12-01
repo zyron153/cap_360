@@ -14,7 +14,7 @@ import { TagBadges } from "@/components/ui/tag-picker";
 import { usePermissions } from "../../hooks/use-permissions";
 import { FailedInvoicesBanner, useConcludeAppointment } from "../_use-conclude";
 import {
-  RISK_META, SESSION_TYPES, HttpError, NoteSections, RiskBadge, fetchJson, isDraft, isLocked, noteFromConflict, sendJson, sessionTypeLabel,
+  RISK_META, SESSION_TYPES, DiagnosisList, HttpError, NoteSections, RiskBadge, fetchJson, isDraft, isLocked, noteFromConflict, sendJson, sessionTypeLabel,
 } from "../_note-shared";
 import { PhraseToolbar } from "../_editor-controls";
 import { formFromNote, type NoteForm } from "../_note-merge";
@@ -598,6 +598,15 @@ function NoteEditor() {
         </div>
         {!!patientQ.data?.tags?.length && <div className="mt-3"><TagBadges nome="TAG_PACIENTE" codes={patientQ.data.tags} /></div>}
       </div>
+
+      {!!lastFinal?.diagnoses?.length && (
+        <section aria-label="Diagnóstico da sessão anterior" className={`${CARD} p-4`}>
+          <p className="text-[10px] font-bold uppercase tracking-wide text-dim-400 mb-1">
+            Diagnóstico da sessão anterior{byOther(lastFinal) && ` · ${byOther(lastFinal)}`}
+          </p>
+          <DiagnosisList diagnoses={lastFinal.diagnoses} />
+        </section>
+      )}
 
       {lastFinal?.plan.trim() && (
         <div className={`${CARD} p-4`}>

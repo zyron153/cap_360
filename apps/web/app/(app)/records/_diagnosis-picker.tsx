@@ -5,13 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, RotateCcw, Search, X } from "lucide-react";
 import {
   ICD11_RELEASE, MAX_DIAGNOSES, addDiagnosis, icdBrowserUrl, removeDiagnosis, setPrincipal,
-  type DiagnosisCertainty, type DiagnosisEntry, type DiagnosisRole, type IcdSearchResult,
+  type DiagnosisEntry, type IcdSearchResult,
 } from "@cap/types";
 import { useDebouncedValue } from "../../../lib/use-debounced-value";
-import { fetchJson } from "./_note-shared";
-
-export const ROLE_LABEL: Record<DiagnosisRole, string> = { principal: "Principal", secondary: "Secundário" };
-export const CERTAINTY_LABEL: Record<DiagnosisCertainty, string> = { provisional: "Provisório", confirmed: "Confirmado" };
+import { CERTAINTY_LABEL, ROLE_LABEL, fetchJson } from "./_note-shared";
 
 /** The CID-11 block of the note editor: search the classification, then say what each code is (principal or
  * secondary, provisional or confirmed). The list rules live in @cap/types, shared with the API. */
