@@ -715,8 +715,12 @@ Not in the original design at all. Honored by `getAvailability`/`create()` the s
 this section that said none of them existed. What matters at the database level:
 
 - **Encrypted columns** (AES-256-GCM, `@db.Text`): `clinical_notes.presentingConcerns/observations/assessment/plan/
-  riskNotes`, `prescriptions.notes`, `prescription_items.drugName/dosage/frequency/instructions`.
+  riskNotes/diagnoses`, `prescriptions.notes`, `prescription_items.drugName/dosage/frequency/instructions`.
   `referrals.reason` is plaintext (documented decision).
+- **CID-11:** `clinical_notes.diagnoses` is an encrypted JSON list of `{ code, title, uri, release, role, certainty }`
+  (NULL = none). `icd_codes` (`code` PK, `title`, `titleEn`, `chapter`, `uri`, `isResidual`, `searchText`, `release`;
+  index on `chapter`) holds release 2026-01, loaded by migration `20261201000100_icd11_2026_01_data`. Notes copy what
+  they need, so there is no foreign key between the two.
 - **Drafts:** `clinical_notes.finalizedAt` NULL = autosaved draft; the 24h edit lock counts from it.
   A draft can be **deleted** (`DELETE /clinical-notes/:id`); a finalized note never is.
 - **One note per appointment per clinician:** `UNIQUE (appointmentId, authorStaffId)` — NULL `appointmentId`s

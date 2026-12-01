@@ -164,7 +164,7 @@ The following fields are encrypted at the application layer (in addition to disk
 
 - ✅ `patients.nif` — with a separate HMAC-SHA256 blind-index column for exact-match lookup, since AES-GCM ciphertext isn't searchable
 - ✅ `patients.dateOfBirth`
-- ✅ `clinical_notes.presentingConcerns/observations/assessment/plan/riskNotes` and `prescriptions.notes`,
+- ✅ `clinical_notes.presentingConcerns/observations/assessment/plan/riskNotes/diagnoses` and `prescriptions.notes`,
   `prescription_items.drugName/dosage/frequency/instructions` — encrypted on every write and decrypted on every
   read in `ClinicalRecordsRepository` (no blind index: nothing searches clinical text). Structured metadata
   (`riskLevel`, `sessionType`, `durationMinutes`, dates, ids) is plaintext on purpose so lists can filter and

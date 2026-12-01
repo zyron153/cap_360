@@ -37,7 +37,8 @@ export class PerformanceInterceptor implements NestInterceptor {
     const logRequest = (durationMs: number, count: number, totalMs: number) => {
       const tag = durationMs > SLOW_REQUEST_THRESHOLD_MS ? "[SLOW]" : "[PERF]";
       this.logger.log(
-        `${tag} ${request.method} ${request.url} — ${durationMs}ms (${count} quer${count === 1 ? "y" : "ies"}, ${totalMs}ms SQL)`
+        // Path only: a query string can carry a diagnosis (CID-11 search) or a patient's name.
+        `${tag} ${request.method} ${request.url.split("?")[0]} — ${durationMs}ms (${count} quer${count === 1 ? "y" : "ies"}, ${totalMs}ms SQL)`
       );
     };
 

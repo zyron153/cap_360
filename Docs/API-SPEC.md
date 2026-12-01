@@ -707,6 +707,23 @@ Message bodies are AES-256-GCM encrypted at rest. Socket.io namespace `/whatsapp
 
 ---
 
+## 12c. CID-11 search & note diagnoses
+
+### GET `/icd/status` — roles: admin, doctor
+`{ enabled }` — the release gate. Off in a production build unless `CID11_ENABLED=true`. While off, `GET /icd` is a 404
+and a note write that adds a new code is a 400 (codes already on the note still save).
+
+### GET `/icd?q=&all=` — roles: admin, doctor
+`q` 2–80 characters (name, code or acronym); `all=true` searches every chapter, otherwise text matches are limited to
+chapter 06. Returns at most 20 `{ code, title, chapter, uri, release }`.
+
+### `diagnoses` on clinical notes
+`POST /patients/:patientId/clinical-notes` and `PATCH /clinical-notes/:id` accept
+`diagnoses: [{ code, role: "principal"|"secondary", certainty: "provisional"|"confirmed" }]` — at most 10, no
+duplicates, exactly one principal when non-empty; an unknown code is a 400. Omitted leaves them alone, `[]` clears
+them. Every note returned carries `diagnoses: [{ code, title, uri, release, role, certainty }]`. A `PATCH` that omits
+`riskLevel` leaves it unchanged (it used to reset it to `none`).
+
 ## 13. Not implemented
 
 The following modules from the original design have **no backend at all** — no controller, no

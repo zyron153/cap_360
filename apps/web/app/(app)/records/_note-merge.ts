@@ -1,4 +1,4 @@
-import type { ClinicalNoteEntry, RiskLevel } from "@cap/types";
+import type { ClinicalNoteEntry, DiagnosisEntry, RiskLevel } from "@cap/types";
 
 /**
  * Three-way merge of a clinical note, for the "saved in another tab" conflict (M7 §2.1).
@@ -22,6 +22,7 @@ export type NoteForm = {
   plan: string;
   riskLevel: RiskLevel;
   riskNotes: string;
+  diagnoses: DiagnosisEntry[];
 };
 
 export function formFromNote(n: ClinicalNoteEntry): NoteForm {
@@ -34,17 +35,19 @@ export function formFromNote(n: ClinicalNoteEntry): NoteForm {
     plan: n.plan,
     riskLevel: n.riskLevel,
     riskNotes: n.riskNotes ?? "",
+    diagnoses: n.diagnoses ?? [],
   };
 }
 
 /** The units that are merged. `risk` is the level together with its detail text: one clinical statement. */
-export const MERGE_KEYS = ["presentingConcerns", "observations", "assessment", "plan", "risk", "sessionType", "durationMinutes"] as const;
+export const MERGE_KEYS = ["presentingConcerns", "observations", "assessment", "diagnoses", "plan", "risk", "sessionType", "durationMinutes"] as const;
 export type MergeKey = (typeof MERGE_KEYS)[number];
 
 export const MERGE_LABEL: Record<MergeKey, string> = {
   presentingConcerns: "Motivo / Estado apresentado",
   observations: "Observações",
   assessment: "Avaliação",
+  diagnoses: "Diagnóstico",
   plan: "Plano",
   risk: "Nível de risco",
   sessionType: "Tipo de sessão",
@@ -74,6 +77,8 @@ function valueOf(f: NoteForm, k: MergeKey): string {
     case "risk": return `${f.riskLevel}\u0000${f.riskLevel === "none" ? "" : norm(f.riskNotes)}`;
     case "durationMinutes": return String(f.durationMinutes);
     case "sessionType": return f.sessionType;
+    // What the doctor decided; title and URI follow from the code.
+    case "diagnoses": return JSON.stringify(f.diagnoses.map((d) => [d.code, d.role, d.certainty]));
     default: return norm(f[k]);
   }
 }
@@ -82,6 +87,7 @@ function copySection(into: NoteForm, from: NoteForm, k: MergeKey) {
   if (k === "risk") { into.riskLevel = from.riskLevel; into.riskNotes = from.riskNotes; }
   else if (k === "durationMinutes") into.durationMinutes = from.durationMinutes;
   else if (k === "sessionType") into.sessionType = from.sessionType;
+  else if (k === "diagnoses") into.diagnoses = from.diagnoses;
   else into[k] = from[k];
 }
 
@@ -117,6 +123,9 @@ export function describeSection(f: NoteForm, k: MergeKey, labels: { session: (v:
     }
     case "durationMinutes": return f.durationMinutes === "" ? "Sem duração" : `${f.durationMinutes} min`;
     case "sessionType": return labels.session(f.sessionType);
+    case "diagnoses": return f.diagnoses.length
+      ? f.diagnoses.map((d) => `${d.code} ${d.title} (${d.role === "principal" ? "principal" : "secundário"}, ${d.certainty === "confirmed" ? "confirmado" : "provisório"})`).join("\n")
+      : "(vazio)";
     default: return f[k].trim() ? f[k] : "(vazio)";
   }
 }

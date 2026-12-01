@@ -490,6 +490,8 @@ model ClinicalNote {
   /// the DB (Postgres has no cross-column conditional-required constraint worth the complexity).
   /// Encrypted like the fields above.
   riskNotes          String?   @db.Text
+  /// AES-256-GCM encrypted JSON array of DiagnosisEntry (CID-11); null = none.
+  diagnoses          String?   @db.Text
   /// null = autosaved draft (editable until finalized, text fields may be empty). The 24h edit
   /// lock counts from here, not createdAt, so a draft finalized the next day isn't born locked.
   finalizedAt        DateTime?
@@ -510,6 +512,22 @@ model ClinicalNote {
   @@index([patientId, createdAt])
   @@index([authorStaffId, createdAt])
   @@map("clinical_notes")
+}
+
+/// WHO ICD-11 (CID-11) MMS, Portuguese. Titles are WHO's, unaltered; searchText is our addition. Loaded by a data
+/// migration (packages/database/scripts/generate-icd11-migration.mjs). Notes copy what they need: no foreign key.
+model IcdCode {
+  code       String  @id @db.VarChar(12)
+  title      String  @db.Text
+  titleEn    String  @db.Text
+  chapter    String  @db.VarChar(2)
+  uri        String  @db.Text
+  isResidual Boolean
+  searchText String  @db.Text
+  release    String  @db.VarChar(10)
+
+  @@index([chapter])
+  @@map("icd_codes")
 }
 
 model Prescription {

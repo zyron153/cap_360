@@ -1,7 +1,10 @@
 "use client";
 
 import { Lock, PencilLine } from "lucide-react";
-import { NOTE_CHANGED_CODE, type ClinicalNoteEntry, type RiskLevel } from "@cap/types";
+import {
+  NOTE_CHANGED_CODE,
+  type ClinicalNoteEntry, type DiagnosisCertainty, type DiagnosisEntry, type DiagnosisRole, type RiskLevel,
+} from "@cap/types";
 
 export type NoteWithPatient = ClinicalNoteEntry & { patient?: { fullName: string } };
 
@@ -95,14 +98,57 @@ export const RiskBadge = ({ level, long }: { level: RiskLevel; long?: boolean })
   </span>
 );
 
+export const ROLE_LABEL: Record<DiagnosisRole, string> = { principal: "Principal", secondary: "Secundário" };
+export const CERTAINTY_LABEL: Record<DiagnosisCertainty, string> = { provisional: "Provisório", confirmed: "Confirmado" };
+
+const principalFirst = (list: DiagnosisEntry[]) => [...list].sort((a, b) => Number(b.role === "principal") - Number(a.role === "principal"));
+
+/** The coded diagnoses spelled out, read-only. */
+export function DiagnosisList({ diagnoses }: { diagnoses: DiagnosisEntry[] | undefined }) {
+  if (!diagnoses?.length) return null;
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {principalFirst(diagnoses).map((d) => (
+        <li key={d.code} className="text-[13px] text-dim-800">
+          {d.code} — {d.title}
+          <span className="block text-[11px] text-dim-500">{ROLE_LABEL[d.role]} · {CERTAINTY_LABEL[d.certainty]}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Codes for a list row, principal first. Three at most, so a long list can't push the row off a phone. */
+export function DiagnosisChips({ diagnoses }: { diagnoses: DiagnosisEntry[] | undefined }) {
+  if (!diagnoses?.length) return null;
+  const sorted = principalFirst(diagnoses);
+  const more = sorted.slice(3);
+  const chip = "text-[10px] font-semibold font-mono px-1.5 py-0.5 rounded-[6px] bg-brand-50 text-brand-800";
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {sorted.slice(0, 3).map((d) => (
+        <span key={d.code} title={d.title} className={chip}>
+          {d.code}<span className="sr-only"> {d.title}</span>
+        </span>
+      ))}
+      {more.length > 0 && (
+        <span title={more.map((d) => `${d.code} ${d.title}`).join("\n")} className={chip}>
+          +{more.length}<span className="sr-only"> diagnósticos: {more.map((d) => `${d.code} ${d.title}`).join(", ")}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** The four structured sections (+ risk detail), read-only. Empty sections are skipped. */
 export function NoteSections({ note }: { note: ClinicalNoteEntry }) {
-  const sections = [
-    ["Motivo / Estado apresentado", note.presentingConcerns],
-    ["Observações", note.observations],
-    ["Avaliação", note.assessment],
-    ["Plano", note.plan],
-  ].filter(([, v]) => v?.trim());
+  const filled = (rows: [string, string][]) => rows.filter(([, v]) => v?.trim());
+  const section = ([label, value]: [string, string]) => (
+    <div key={label}>
+      <dt className="text-[10px] font-bold uppercase tracking-wide text-dim-400 mb-0.5">{label}</dt>
+      <dd className="text-[13px] text-dim-800 whitespace-pre-wrap">{value}</dd>
+    </div>
+  );
   return (
     <dl className="flex flex-col gap-3">
       {note.riskNotes?.trim() && (
@@ -110,12 +156,18 @@ export function NoteSections({ note }: { note: ClinicalNoteEntry }) {
           <span className="font-semibold">Risco: </span>{note.riskNotes}
         </div>
       )}
-      {sections.map(([label, value]) => (
-        <div key={label}>
-          <dt className="text-[10px] font-bold uppercase tracking-wide text-dim-400 mb-0.5">{label}</dt>
-          <dd className="text-[13px] text-dim-800 whitespace-pre-wrap">{value}</dd>
+      {filled([
+        ["Motivo / Estado apresentado", note.presentingConcerns],
+        ["Observações", note.observations],
+        ["Avaliação", note.assessment],
+      ]).map(section)}
+      {!!note.diagnoses?.length && (
+        <div>
+          <dt className="text-[10px] font-bold uppercase tracking-wide text-dim-400 mb-0.5">Diagnóstico</dt>
+          <dd><DiagnosisList diagnoses={note.diagnoses} /></dd>
         </div>
-      ))}
+      )}
+      {filled([["Plano", note.plan]]).map(section)}
     </dl>
   );
 }
