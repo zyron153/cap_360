@@ -12,7 +12,8 @@ const ClinicalNoteFieldsSchema = z.object({
   observations: z.string().max(3000),
   assessment: z.string().max(3000),
   plan: z.string().max(3000),
-  riskLevel: RiskLevelSchema.default("none"),
+  // No default here: Zod 4 keeps it through .partial(), so an update without riskLevel would reset it.
+  riskLevel: RiskLevelSchema,
   riskNotes: z.string().max(1000).optional(),
 });
 
@@ -36,6 +37,7 @@ export function finalNoteIssues(n: {
 }
 
 export const CreateClinicalNoteSchema = ClinicalNoteFieldsSchema.extend({
+  riskLevel: RiskLevelSchema.default("none"),
   /** true = autosaved work-in-progress, editable until finalized (draft: false). */
   draft: z.boolean().default(false),
 }).superRefine((data, ctx) => {
