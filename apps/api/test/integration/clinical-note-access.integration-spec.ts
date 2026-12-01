@@ -95,7 +95,15 @@ describe("Clinical notes: authorship, the 'treating today' read exception, and t
     let draftNoteId: string;
 
     it("a doctor's own notes are theirs alone while the patient isn't in treatment", async () => {
-      finalNoteId = (await http().post(`/v1/patients/${patientId}/clinical-notes`).set("Cookie", cookieA).send(FULL).expect(201)).body.id;
+      const diagnoses = [{ code: "6B00", role: "principal", certainty: "confirmed" }];
+      const created = await http().post(`/v1/patients/${patientId}/clinical-notes`).set("Cookie", cookieA).send({ ...FULL, diagnoses }).expect(201);
+      finalNoteId = created.body.id;
+      // the title comes from the classification table, and the column holds ciphertext
+      expect(created.body.diagnoses[0]).toMatchObject({ code: "6B00", title: expect.stringContaining("ansiedade"), release: "2026-01" });
+      const row = await prisma.clinicalNote.findUniqueOrThrow({ where: { id: finalNoteId }, select: { diagnoses: true } });
+      expect(row.diagnoses).not.toContain("6B00");
+      // the search itself is open to a doctor
+      expect((await http().get("/v1/icd?q=ansiedade").set("Cookie", cookieB).expect(200)).body.length).toBeGreaterThan(0);
       draftNoteId = (await http().post(`/v1/patients/${patientId}/clinical-notes`).set("Cookie", cookieA).send({ ...FULL, plan: "", draft: true }).expect(201)).body.id;
 
       expect((await notesFor(cookieA).expect(200)).body).toHaveLength(2);
@@ -113,7 +121,8 @@ describe("Clinical notes: authorship, the 'treating today' read exception, and t
 
       const res = await notesFor(cookieB).expect(200);
       expect(res.body.map((n: { id: string }) => n.id)).toEqual([finalNoteId]);
-      await http().get(`/v1/clinical-notes/${finalNoteId}`).set("Cookie", cookieB).expect(200);
+      const read = await http().get(`/v1/clinical-notes/${finalNoteId}`).set("Cookie", cookieB).expect(200);
+      expect(read.body.diagnoses.map((d: { code: string }) => d.code)).toEqual(["6B00"]); // shared with the note, and only with it
       await http().get(`/v1/clinical-notes/${draftNoteId}`).set("Cookie", cookieB).expect(404);
     });
 

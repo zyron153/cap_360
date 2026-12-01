@@ -102,6 +102,25 @@ status line says what was joined. A note the other tab **already finalized** is 
 editor shows what the doctor typed (copyable) and offers only *Carregar a versão guardada*. A repeat create
 for an appointment is the same 409. Without `expectedUpdatedAt` a `PATCH` is unconditional (scripts, older callers).
 
+**Coded diagnoses (CID-11, 2026-12-01).** Under Avaliação the editor has an optional **Diagnóstico (CID-11)**
+block: search the classification, add up to 10 codes, mark each **Principal**/**Secundário** (exactly one principal)
+and **Provisório**/**Confirmado**. It is never required to finalize. A client sends `{ code, role, certainty }`;
+the server copies title, URI and release from the `icd_codes` table (an unknown code is a 400), and a code already
+on the note keeps its stored copy, so a later release never rewrites a record. An update that omits `diagnoses`
+leaves them alone; `[]` clears them. They autosave, lock after 24h, merge between tabs (one section) and follow the
+note's access rules (§3) because they are part of the note. They never appear on invoices, receipts, e-Fatura or
+WhatsApp.
+
+**Search** (`GET /icd`): every typed word must match the Portuguese or English title; chapter 06 only unless "toda a
+CID-11" is ticked (a typed code or a known acronym is found anywhere). WHO's file has titles only, so the clinic's own
+search terms (European wording, a few nouns and acronyms) live in `apps/api/src/modules/icd/icd-search.ts` — add what
+clinicians actually type there. They are applied to the query, never to WHO's titles.
+
+**Not in production yet.** WHO's Portuguese is Brazilian and the clinic requires European Portuguese; the licence
+(CC BY-ND 3.0 IGO) does not allow translating without a written agreement with WHO. Production waits for authorised
+pt-PT titles (`../superpowers/specs/2026-12-01-cid11-diagnosis-design.md` §2.1). Declaration PDF and statistics are
+later phases of that design.
+
 ### 2.2 Risk Flagging
 
 `riskLevel` (`none` / `low` / `moderate` / `high`) on every note, with a required `riskNotes` free
@@ -162,8 +181,9 @@ referral itself, and booking the resulting appointment is a manual, separate act
 
 ### 2.5 What was deliberately dropped from the original spec
 
-- **ICD-10 code search** — a general-medicine diagnostic-coding requirement with no equivalent
-  asked for here.
+- ~~**ICD-10 code search** — a general-medicine diagnostic-coding requirement with no equivalent
+  asked for here.~~ **Reversed 2026-12-01:** the clinic asked for diagnosis support during the consultation;
+  built with CID-11, not ICD-10 (§2.1).
 - **Ordering exams from a note** — this module has no exam-request feature; M5 (Exams) is separate
   and was never asked to integrate with this one.
 - **Vitals (BP/HR/temp/weight)** — not relevant to a psychology session note.
@@ -271,7 +291,9 @@ real schema — that's exactly how the original version of this doc went stale).
 `PrescriptionItem` text field (`notes`, `drugName`, `dosage`, `frequency`, `instructions`), are
 AES-256-GCM encrypted at the application layer via `EncryptionService` — same posture as
 `Patient.nif`/`dateOfBirth`, encrypted on every write and decrypted on every read in
-`ClinicalRecordsRepository`. No blind index on any of them (nothing does an exact-match lookup on
+`ClinicalRecordsRepository`. A note's coded diagnoses are one more encrypted column (`diagnoses`, a JSON list); the
+classification itself (`icd_codes`) is public reference data, loaded by a generated data migration
+(`packages/database/scripts/generate-icd11-migration.mjs`). No blind index on any of them (nothing does an exact-match lookup on
 clinical text). `Referral.reason` is **not** encrypted — SECURITY.md's own list only names clinical
 notes and prescriptions specifically; revisit if that scope changes.
 
@@ -279,9 +301,12 @@ notes and prescriptions specifically; revisit if that scope changes.
 
 ## 5. API Endpoints
 
-All under `apps/api/src/modules/clinical-records/`, gated `@Roles("admin", "doctor")`:
+All under `apps/api/src/modules/clinical-records/`, gated `@Roles("admin", "doctor")` (the diagnosis search is
+`apps/api/src/modules/icd/`, same roles):
 
 ```
+GET    /icd?q=&all=                             — CID-11 search, max 20; q 2–80 chars; all=true searches every
+                                                          chapter (§2.1)
 POST   /patients/:patientId/clinical-notes      — { …, draft?: true } saves an incomplete draft; with an
                                                           appointmentId, a repeat POST is a 409 NOTE_CHANGED carrying the
                                                           clinician's existing note — one per appointment per clinician
@@ -329,7 +354,7 @@ used to reach the database and 500).
 | Screen | Where | Description |
 |---|---|---|
 | Clinical Records section | `patients/[id]/page.tsx` | Tabbed (Notas Clínicas / Prescrições / Referenciações) section below the patient's timeline. Notes are expandable rows (preview line, Rascunho / lock badge, risk badge, full four sections inline) with "Continuar rascunho" / "Editar"; "Nova Nota" opens the editor. Only rendered for admin/doctor — other roles never see it. |
-| Note editor | `records/note/page.tsx` (`?appointmentId=` \| `?noteId=` \| `?patientId=`, optional `returnTo`) | Form + patient context side by side from `xl`; below that (the shell's fixed sidebar leaves ~740px of content at 1024px) the **form comes first** and the context folds behind a "Contexto do paciente" button above it (open by itself when it carries the cover-doctor notice). A **sticky bar** keeps the title, the autosave status and one chip per section (Motivo, Observações, Avaliação, Plano, Risco: filled ✓ or not, tap to jump to it) in view while writing. Session type defaults from the patient's last note, duration from the appointment. One-tap quick phrases per section — read from four Parametrizações groups (`FRASE_MOTIVO`, `FRASE_OBSERVACOES`, `FRASE_AVALIACAO`, `FRASE_PLANO`, admin-edited, under "Registo clínico"), each falling back to a suggested set while it has no active entries (a fresh production database starts that way: the production seed creates no reference data) — and "Repetir plano anterior". For a colleague's appointment (a doctor covering) it says their finalized notes are visible (read-only) while the patient is in treatment today, labels each earlier session and the previous plan with its author, and doesn't guess "Avaliação inicial" from an empty history. If every recorded actor on the appointment is the doctor themself, a note says why other clinicians' notes are missing. A colleague's note opened by id is read-only ("Nota de X — só leitura"). When a save loses to another tab it stops and shows the conflict banner (§2.1). Context: patient + tags, a risk alert when the last finalized note was moderate/high, the previous plan, and previous sessions. Autosaves drafts; flushes on leaving the page; warns on closing the tab with anything unsaved. Primary action is "Guardar e concluir consulta" when the appointment is `in_progress` (saves the note, then completes it with the duration in the form — same endpoint and invoice-retry banner as the queue); otherwise "Guardar nota" / "Guardar alterações". A note locked after 24h opens read-only. Ctrl+Enter triggers the primary action. |
+| Note editor | `records/note/page.tsx` (`?appointmentId=` \| `?noteId=` \| `?patientId=`, optional `returnTo`) | Form + patient context side by side from `xl`; below that (the shell's fixed sidebar leaves ~740px of content at 1024px) the **form comes first** and the context folds behind a "Contexto do paciente" button above it (open by itself when it carries the cover-doctor notice). A **sticky bar** keeps the title, the autosave status and one chip per section (Motivo, Observações, Avaliação, Plano, Risco: filled ✓ or not, tap to jump to it) in view while writing. Session type defaults from the patient's last note, duration from the appointment. One-tap quick phrases per section — read from four Parametrizações groups (`FRASE_MOTIVO`, `FRASE_OBSERVACOES`, `FRASE_AVALIACAO`, `FRASE_PLANO`, admin-edited, under "Registo clínico"), each falling back to a suggested set while it has no active entries (a fresh production database starts that way: the production seed creates no reference data) — and "Repetir plano anterior". For a colleague's appointment (a doctor covering) it says their finalized notes are visible (read-only) while the patient is in treatment today, labels each earlier session and the previous plan with its author, and doesn't guess "Avaliação inicial" from an empty history. If every recorded actor on the appointment is the doctor themself, a note says why other clinicians' notes are missing. A colleague's note opened by id is read-only ("Nota de X — só leitura"). When a save loses to another tab it stops and shows the conflict banner (§2.1). Context: patient + tags, a risk alert when the last finalized note was moderate/high, the previous plan, and previous sessions. Autosaves drafts; flushes on leaving the page; warns on closing the tab with anything unsaved. Primary action is "Guardar e concluir consulta" when the appointment is `in_progress` (saves the note, then completes it with the duration in the form — same endpoint and invoice-retry banner as the queue); otherwise "Guardar nota" / "Guardar alterações". A note locked after 24h opens read-only. Ctrl+Enter triggers the primary action. Optional **Diagnóstico (CID-11)** block under Avaliação (§2.1) with "Repetir diagnósticos anteriores"; the context shows the previous session's diagnosis. Note rows (patient page, Histórico) show up to three codes, then "+N". |
 | Registos Clínicos worklist | `records/page.tsx` | Tabbed. **"Agenda"** (default; admin/doctor with appointments access) — the doctor's list of *confirmed, checked-in, em curso and concluded* appointments for **Hoje** or the **Semana** (Mon–Sun, grouped by day), each with a status badge. A doctor sees their own by default and can switch to "Todos" to cover for a colleague (remembered per browser; a colleague's row shows their name and no "Sem nota" chip, since notes are author-scoped; admin always sees all); polled every 30s so a patient reception just checked in appears without a reload. **Reception checks in; the doctor starts and concludes.** *Iniciar consulta* shows only on a `checked_in` row (`PATCH …/status` → `in_progress`, then opens the note editor); *Registar / Continuar rascunho / Ver nota* and the inline *Concluir* (confirms duration, reuses `PATCH /appointments/:id/status`, draft invoice auto-generated, warns when the note isn't finalized) show on `in_progress` rows; concluded rows keep *Ver nota* so a missing note stands out. The editor shows the same *Iniciar consulta* when opened on a checked-in appointment. **"Histórico"** — the doctor's notes (admin: everyone's) with patient-name search, risk / state (Rascunho, Finalizadas) / period filters, a one-line preview, state badges, linking to the editor; paged 50 at a time with "Carregar mais" (search and filters run in the query, so they reach past what is loaded). See `Docs/modules/M1-smart-appointment-engine.md` §6. |
 | Agenda drawer | `appointments/page.tsx` | For admin/doctor, a checked-in, em curso or completed appointment's detail drawer has **Registar nota** / **Ver nota**, which opens the editor on that appointment and returns to the agenda. |
 
@@ -343,9 +368,12 @@ used to reach the database and 500).
   "patient record viewed" requirement.
 - Risk flags are structured data, not buried in prose, so they can't be missed on a quick scan of
   a patient's history.
-- No ICD-10/INPS reporting integration exists or was asked for — the original spec's compliance
+- CID-11 codes are recorded (§2.1, CC BY-ND 3.0 IGO: code, title and URI kept together, WHO cited). No
+  ICD/INPS reporting integration exists or was asked for — the original spec's compliance
   notes assumed a general-medicine reporting requirement that doesn't apply here.
 
 ---
 
 *Module M7 · v2.5 · updated 2026-10-14 — doctor-workflow UX: form-first editor on small screens, sticky save/progress bar, Hoje/Semana agenda with statuses, reception-only check-in + doctor-only "Em curso" (Iniciar consulta), note link in the agenda drawer; v2.4 · updated 2026-10-04 — one note per appointment per clinician, paged history, editable quick phrases (Parametrizações), covering-doctor queue scope; v2.3 (2026-10-03) — note editor with server-side autosaved drafts, day queue + filtered history, auto-linking notes to the appointment*
+
+*v2.6 · 2026-12-01 — coded CID-11 diagnoses on notes (not in production, see §2.1).*

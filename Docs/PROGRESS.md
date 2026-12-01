@@ -5,6 +5,13 @@
 
 ## Done
 
+- **Diagnóstico CID-11 na consulta (fase 1), 2026-12-01 — no ramo `feat/cid11-diagnosis`, sem merge nem deploy.**
+  Pesquisa CID-11 (2026-01) no editor da nota, vários diagnósticos (principal/secundário, provisório/confirmado),
+  cifrados na nota, visíveis no histórico. **Não pode ir para produção** sem títulos em português europeu autorizados
+  pela OMS (pedido redigido, não enviado). Corrigido de caminho: um `PATCH` sem `riskLevel` repunha o risco em "none".
+  Por fazer: declaração em PDF e estatísticas (fases 2 e 3). Detalhe em
+  [M7](modules/M7-clinical-records-emr.md) §2.1.
+
 - **e-Fatura pelo Techplace — teste real e correções, 2026-12-01.** Artigo e cliente registados na conta de teste; **a
   venda ainda não passa** (`/fatura/sincronizador` responde HTTP 500, nada fica registado). Corrigido: `tipoFatura` é o ID
   do tipo, venda sem NIF vai para "Consumidor Final", login opcional (aviso quando o total não é confirmado). Não foi
