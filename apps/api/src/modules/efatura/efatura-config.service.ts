@@ -54,11 +54,10 @@ export interface TechplaceConfig {
 export type TechplaceResolved = ({ ok: true; config: TechplaceConfig } | { ok: false; missing: string[] }) & { enabled: boolean };
 
 /** What still blocks Techplace submissions, in plain Portuguese (shown to the admin). */
-export function computeMissingTechplace(cfg: EFaturaConfig, has: { password: boolean; apiKey: boolean }): string[] {
+export function computeMissingTechplace(cfg: EFaturaConfig): string[] {
   const m: string[] = [];
   if (!cfg.techplaceEntityId) m.push("ID da entidade no Techplace");
   if (!cfg.techplaceUserId) m.push("ID do utilizador no Techplace");
-  if (!has.apiKey && !(cfg.techplaceUsername && has.password)) m.push("Chave de API, ou utilizador e palavra-passe, do Techplace");
   if (!cfg.techplaceTypeFR) m.push("Tipo de documento: Fatura-Recibo");
   if (!cfg.techplaceTypeTV) m.push("Tipo de documento: Talão de Venda");
   if (!cfg.techplaceConditionId) m.push("Condição de pagamento do Techplace");
@@ -165,7 +164,7 @@ export class EFaturaConfigService {
     const provider = efaturaProvider();
     const missing =
       provider === "techplace"
-        ? computeMissingTechplace(cfg, { password: !!secrets.techplacePassword, apiKey: !!secrets.techplaceApiKey })
+        ? computeMissingTechplace(cfg)
         : computeMissing(cfg, clinic, {
             clientSecret: !!secrets.clientSecret,
             connected: !!secrets.refreshToken,
@@ -345,26 +344,26 @@ export class EFaturaConfigService {
 
   // ── Techplace transport ─────────────────────────────────────────────────────
 
-  private techplaceCreds(cfg: EFaturaConfig, secrets: Secrets): TechplaceCreds | null {
-    const creds: TechplaceCreds = {
+  /** All optional: Techplace's write routes and reference lists take no login. */
+  private techplaceCreds(cfg: EFaturaConfig, secrets: Secrets): TechplaceCreds {
+    return {
       username: cfg.techplaceUsername ?? undefined,
       password: secrets.techplacePassword ? this.encryption.decrypt(secrets.techplacePassword) : undefined,
       apiKey: secrets.techplaceApiKey ? this.encryption.decrypt(secrets.techplaceApiKey) : undefined,
     };
-    return creds.apiKey || (creds.username && creds.password) ? creds : null;
   }
 
   /** What "Testar ligação" needs: the credentials alone, before the rest is filled in. */
-  async getTechplaceCredentials(): Promise<TechplaceCreds | null> {
+  async getTechplaceCredentials(): Promise<TechplaceCreds> {
     const { cfg, secrets } = await this.load();
     return this.techplaceCreds(cfg, secrets);
   }
 
   async resolveTechplace(): Promise<TechplaceResolved> {
     const { cfg, secrets } = await this.load();
-    const missing = computeMissingTechplace(cfg, { password: !!secrets.techplacePassword, apiKey: !!secrets.techplaceApiKey });
+    const missing = computeMissingTechplace(cfg);
+    if (missing.length > 0) return { ok: false, missing, enabled: cfg.enabled };
     const credentials = this.techplaceCreds(cfg, secrets);
-    if (missing.length > 0 || !credentials) return { ok: false, missing, enabled: cfg.enabled };
     return {
       ok: true,
       enabled: cfg.enabled,

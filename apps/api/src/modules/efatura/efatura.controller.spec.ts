@@ -68,12 +68,6 @@ describe("EFaturaController", () => {
   });
 
   describe("Techplace test", () => {
-    it("asks for credentials before calling out", async () => {
-      config.getTechplaceCredentials.mockResolvedValue(null);
-      expect(await ctl.testTechplace()).toEqual({ error: expect.stringContaining("Techplace") });
-      expect(techplace.lookups).not.toHaveBeenCalled();
-    });
-
     it("returns the lists, and a platform failure as a message instead of a 500", async () => {
       config.getTechplaceCredentials.mockResolvedValue({ apiKey: "k" });
       techplace.lookups.mockResolvedValueOnce({ tipos: [], metodos: [], condicoes: [] });

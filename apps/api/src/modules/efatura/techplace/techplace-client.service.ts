@@ -139,8 +139,8 @@ export class TechplaceClientService {
     );
     for (const r of [tipos, metodos, condicoes]) if (!r.ok) throw new EFaturaError(r.code, r.message, false);
     return {
-      // `tipoFatura` takes the short code ("FR", "TV"), the others take the record id
-      tipos: asRows((tipos as { data: unknown }).data, ["DESIG"], ["DESIG", "DESCR"]).map((r) => ({ id: r.id, name: r.name })),
+      // every list is copied by record id: the sale route rejects the short code ("FR") as a type
+      tipos: asRows((tipos as { data: unknown }).data, ["ID", "id"], ["DESIG", "DESCR"]),
       metodos: asRows((metodos as { data: unknown }).data, ["ID", "id"], ["DESIG", "DESCR", "nome", "designacao"]),
       condicoes: asRows((condicoes as { data: unknown }).data, ["ID", "id"], ["DESIG", "DESCR", "nome", "designacao"]),
     };

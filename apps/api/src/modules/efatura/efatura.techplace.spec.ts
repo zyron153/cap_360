@@ -87,14 +87,17 @@ describe("EFaturaService.process on the Techplace transport — issuing", () => 
     expect(inv.items[0].service?.techplaceProductId).toBe("prod-1");
   });
 
-  it("reports a paid invoice without NIF as a Talão de Venda, with no customer", async () => {
+  it("reports a paid invoice without NIF as a Talão de Venda to the walk-in customer, even once it exists", async () => {
+    techplace.syncCustomer.mockResolvedValueOnce({ ok: false, code: "DUPLICATE_ENTRY", message: "Cliente já existe" });
     const inv = invoice({}, { nif: null });
     const sub = db.addSub({ invoiceId: inv.id });
     await service.process(sub.id);
-    expect(techplace.syncCustomer).not.toHaveBeenCalled();
+    const customer = techplace.syncCustomer.mock.calls[0][1];
+    expect(customer).toMatchObject({ DESIG: "Consumidor Final", CODIGO_EXT: "CAP360-CONSUMIDOR-FINAL" });
+    expect(customer).not.toHaveProperty("NIF");
     const body = techplace.issue.mock.calls[0][1];
     expect(body.tipoFatura).toBe("TV");
-    expect(body).not.toHaveProperty("cliente_externo");
+    expect(body.cliente_externo).toBe("CAP360-CONSUMIDOR-FINAL");
     expect(db.subs.get(sub.id).documentTypeCode).toBe(3);
   });
 
@@ -282,6 +285,15 @@ describe("Techplace transport — refusals, lost answers and wrong totals", () =
     techplace.saleTotal.mockResolvedValueOnce(null);
     await service.process(sub.id);
     expect(db.subs.get(sub.id).status).toBe("accepted");
+  });
+
+  it("without read access, issues the sale once and flags the total as unchecked", async () => {
+    const inv = invoice();
+    const sub = db.addSub({ invoiceId: inv.id });
+    techplace.saleTotal.mockRejectedValueOnce(new EFaturaError("TP_UNAUTHORIZED", "recusado (401)", false));
+    await service.process(sub.id);
+    expect(db.subs.get(sub.id)).toMatchObject({ status: "accepted", errorCode: "TECHPLACE_TOTAL_UNCHECKED", externalId: "f-1" });
+    expect(techplace.issue).toHaveBeenCalledTimes(1);
   });
 
   it("rethrows a retryable network failure so the queue retries, and the retry finishes the job", async () => {
