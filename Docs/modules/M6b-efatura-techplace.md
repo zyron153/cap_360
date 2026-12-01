@@ -40,7 +40,8 @@ which no Ilhapay page shows).
 
 ## Live probe (2026-12-01, test account)
 
-Run with CAP360's own mapper and client from a throwaway script, not through the screens.
+Run with CAP360's own mapper and client from a throwaway script, then rehearsed from the screens on the local stack
+(settings → invoice → cash payment), which stops at the same HTTP 500.
 
 - `POST /auth` still 401 for `atendimento.psi` (the password works on Ilhapay). Write routes and reference lists take **no login**; `GET /venda/id` needs one (401).
 - CAPCV's `entidadeID` and user id come from Ilhapay and are deliberately not written here (public repository). Series 2026 now exists; repository *Teste*; LED and access credentials still empty, so nothing reaches DNRE.
@@ -73,8 +74,8 @@ the invoice detail panel). Only the preparation/sending changed — `techplace/`
 
 | Situation | Result |
 |---|---|
-| Paid in full the day it is issued, patient has a NIF | **Fatura-Recibo**: customer (NIF) registered, products registered, sale posted, `accepted` with `externalId`/`externalCode` |
-| Paid in full, no NIF, < 20 000 CVE | **Talão de Venda**, to the shared customer "Consumidor Final" (`CAP360-CONSUMIDOR-FINAL`) |
+| Paid in full on one day (that of the last payment), patient has a NIF | **Fatura-Recibo**: customer (NIF) registered, products registered, sale posted, `accepted` with `externalId`/`externalCode` |
+| Paid in full on one day, no NIF, < 20 000 CVE | **Talão de Venda**, to the shared customer "Consumidor Final" (`CAP360-CONSUMIDOR-FINAL`) |
 | No login that can read the sale back | `accepted` with `TECHPLACE_TOTAL_UNCHECKED` and a warning: check the total in Techplace |
 | Unpaid or partly paid, patient has a NIF (a Fatura) | parked `pending` / `TECHPLACE_UNSUPPORTED` — the sync route records one full payment |
 | Receipt for a payment already inside a Fatura-Recibo/Talão | `not_required` |
@@ -131,6 +132,8 @@ write-only and stored encrypted with the other e-Fatura secrets.
 12. Rate limits, uptime commitment, and contingency if Techplace is down for more than 24 h.
 13. Is `desconto_financeiro` an amount or a percentage?
 14. Data protection: Techplace becomes a processor of patient name, NIF and service names — is there a data-processing agreement?
+15. Can the sync route take the sale date? A send retried after an outage is recorded on the day it is sent, not the day
+    it was paid (accountant to confirm that is acceptable).
 
 ## Phases
 

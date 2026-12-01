@@ -133,7 +133,10 @@ See `PERFORMANCE_UPGRADES.md` for the full list.
     "Consumidor Final" customer, the login is optional (`TECHPLACE_TOTAL_UNCHECKED` when the total cannot be read back)
   - [ ] **Techplace: `/fatura/sincronizador` answers HTTP 500** — send the drafted message (500, API login, unauthenticated
     write routes, DNRE setup)
+  - [x] Rehearsal from the CAP360 screens (2026-12-01): works up to Techplace's 500
+  - [x] A retry on a later day no longer treats a paid invoice as unpaid
   - [ ] Run one real invoice from the CAP360 screens once the 500 is solved
+  - [ ] A late send is dated the day it is sent: ask Techplace for a sale-date field, confirm with the accountant
   - [ ] **Send the 14 questions to Techplace** — Gmail draft to techplace.cv@gmail.com saved 2026-10-07, not sent when this was
     written. 1–8 block the first live sale, 11 blocks Gate B
   - [ ] Get a Techplace test entity + credentials (API key and/or login, entity id, user id, `FR`/`TV` codes, payment-method and

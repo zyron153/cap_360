@@ -665,13 +665,15 @@ export class EFaturaService {
     }
 
     const now = new Date();
-    const cv = cvParts(now);
     const items = this.items(sub);
     const itemsCents = items.reduce((s, i) => s + i.totalCents, 0);
     if (itemsCents !== totalCents) {
       throw new EFaturaError("TOTAL_MISMATCH", `A soma das linhas (${fmtCents(itemsCents)}) difere do total da fatura (${fmtCents(totalCents)})`, false);
     }
-    const sameDay = inv.payments.filter((p) => cvParts(p.paidAt).date === cv.date);
+    // The day of the last payment, not today: a retry after midnight must still see the invoice as
+    // paid. Techplace takes no sale date, so a late send is recorded on the day it is sent (M6b).
+    const paidDay = cvParts(new Date(Math.max(0, ...inv.payments.map((p) => p.paidAt.getTime())))).date;
+    const sameDay = inv.payments.filter((p) => cvParts(p.paidAt).date === paidDay);
     const paidSameDayCents = sameDay.reduce((s, p) => s + toCents(p.amount), 0);
     const nif = this.nifOf(sub);
     const decision = chooseDocument({ totalCents, paidSameDayCents, hasNif: !!nif });
