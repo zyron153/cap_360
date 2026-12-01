@@ -10,7 +10,9 @@
   recusa (400) e o botão fica escondido até haver registo (`hasRecord` nas marcações, sem conteúdo da nota). Deixa de
   existir o caminho em que a receção fechava uma visita sem médico.
   **Verificação:** unitários das marcações 87/87; typecheck da API e web; integração de acesso a notas verde.
-  `health-plan-renewal` **falha** ao criar a marcação (400 em vez de 201), antes do passo de conclusão — causa por apurar.
+  `health-plan-renewal` e `booking-conflict` falhavam ao criar a marcação porque dependiam da disponibilidade do
+  `dr.silva` na BD de dev (alterada para só quintas); passam a criar o seu próprio médico e serviço (6/6). O horário da
+  clínica e os feriados continuam a vir da BD.
   **Por verificar:** os ecrãs no browser (perfil receção) e a suite e2e.
 
 - **Diagnóstico CID-11 na consulta (fase 1), 2026-12-01 — em `master`, sem deploy.**
