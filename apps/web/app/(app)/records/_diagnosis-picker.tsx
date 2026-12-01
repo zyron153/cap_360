@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState, type KeyboardEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { ExternalLink, RotateCcw, Search, X } from "lucide-react";
 import {
   ICD11_RELEASE, MAX_DIAGNOSES, addDiagnosis, icdBrowserUrl, removeDiagnosis, setPrincipal,
@@ -40,6 +40,18 @@ export function DiagnosisPicker({ value, onChange, previous, disabled }: {
   const results = current ? search.data : undefined;
   const options = showList ? (results ?? []).filter((r) => !value.some((d) => d.code === r.code)) : [];
   const missing = previous.filter((p) => !value.some((d) => d.code === p.code));
+  // A later release can retire a code. The server won't record it again (and would refuse every save of this note), so
+  // "Repetir" leaves it out and names it. A lookup that fails counts as still there: the server has the last word.
+  const lookups = useQueries({
+    queries: (disabled ? [] : missing).map((p) => ({
+      queryKey: ["icd", "code", p.code],
+      queryFn: () => fetchJson<IcdSearchResult[]>(`/api/icd?${new URLSearchParams({ q: p.code, all: "true" })}`),
+      staleTime: Infinity,
+    })),
+  });
+  const checked = lookups.every((l) => !l.isPending);
+  const retired = missing.filter((p, i) => lookups[i]?.data && !lookups[i].data.some((r) => r.code === p.code));
+  const repeatable = missing.filter((p) => !retired.includes(p));
 
   function pick(r: IcdSearchResult) {
     onChange(addDiagnosis(value, r));
@@ -50,8 +62,9 @@ export function DiagnosisPicker({ value, onChange, previous, disabled }: {
   /** Into an empty list they come back as they were; otherwise they join as secondary, keeping their certainty. */
   function repeat() {
     onChange(value.length === 0
-      ? previous
-      : missing.reduce((list, p) => addDiagnosis(list, p).map((d) => (d.code === p.code ? { ...d, certainty: p.certainty } : d)), value));
+      // removeDiagnosis hands the principal on if the retired code held it.
+      ? retired.reduce((list, r) => removeDiagnosis(list, r.code), previous)
+      : repeatable.reduce((list, p) => addDiagnosis(list, p).map((d) => (d.code === p.code ? { ...d, certainty: p.certainty } : d)), value));
   }
 
   function onKeyDown(e: KeyboardEvent) {
@@ -97,12 +110,16 @@ export function DiagnosisPicker({ value, onChange, previous, disabled }: {
               <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="accent-brand-700" />
               Pesquisar em toda a CID-11
             </label>
-            {missing.length > 0 && !full && (
+            {checked && repeatable.length > 0 && !full && (
               <button type="button" onClick={repeat} className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 hover:text-brand-800">
                 <RotateCcw className="w-3 h-3" aria-hidden /> Repetir diagnósticos anteriores
               </button>
             )}
           </div>
+
+          {retired.length > 0 && (
+            <p className="text-[11px] text-amber-700">Já não existe na CID-11 atual: {retired.map((r) => r.code).join(", ")}.</p>
+          )}
 
           {/* In the flow, not floating: the editor card clips, and the sticky save bar would cover a dropdown. */}
           {showList && (

@@ -107,7 +107,8 @@ block: search the classification, add up to 10 codes, mark each **Principal**/**
 and **Provisório**/**Confirmado**. It is never required to finalize. A client sends `{ code, role, certainty }`;
 the server copies title, URI and release from the `icd_codes` table (an unknown code is a 400), and a code already
 on the note keeps its stored copy, so a later release never rewrites a record. An update that omits `diagnoses`
-leaves them alone; `[]` clears them. They autosave, lock after 24h, merge between tabs (one section) and follow the
+leaves them alone; `[]` clears them. "Repetir diagnósticos anteriores" skips (and names) a code the classification no
+longer has. They autosave, lock after 24h, merge between tabs (one section) and follow the
 note's access rules (§3) because they are part of the note. They never appear on invoices, receipts, e-Fatura or
 WhatsApp.
 

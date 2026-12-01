@@ -10,9 +10,11 @@
   cifrados na nota, visíveis no histórico. **Desligado em staging e produção** até `CID11_ENABLED=true`; em produção só
   com títulos em português europeu autorizados pela OMS (pedido redigido, não enviado). Corrigido de caminho: um `PATCH` sem `riskLevel` repunha o risco em "none".
   **Verificação:** unitários da API 851/852 (um teste HTTP do e-Fatura falha sob carga e passa sozinho); specs de
-  integração de acesso a notas 38/38 (antes das correções da revisão); e2e do diagnóstico 9/10. **Por verificar:** a
-  suite e2e completa, o teste de dois separadores, e as migrações numa base vazia (o Docker parou; o CI cobre as
-  migrações).
+  integração de acesso a notas 38/38 (antes das correções da revisão); e2e do diagnóstico 9/10. Depois: o CI passou em `master`
+  (inclui migrações numa base vazia); e2e do diagnóstico 11/11 e das notas (extras, rascunho, editor) verdes, com uma
+  falha de rede (`ECONNRESET`) que não se repetiu. "Repetir diagnósticos anteriores" deixa de copiar um código que a
+  classificação já não tem; a junção da lista entre separadores tem testes (`apps/web/tests`, `pnpm test`).
+  **Por verificar:** a suite e2e completa.
   Por fazer: declaração em PDF e estatísticas (fases 2 e 3). Detalhe em
   [M7](modules/M7-clinical-records-emr.md) §2.1.
 

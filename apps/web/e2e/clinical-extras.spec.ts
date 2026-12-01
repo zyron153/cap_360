@@ -536,7 +536,7 @@ test("admin: an empty report explains itself; a failed one says so and can be re
 test("the tab strip is one tab stop and arrow keys move between tabs", async ({ page }) => {
   await page.route(ACCESS, (route) => route.fulfill({ json: [] }));
   await page.goto("/records");
-  const today = page.getByRole("tab", { name: /Em consulta/ });
+  const today = page.getByRole("tab", { name: "Agenda" });
   await today.focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Histórico" })).toBeFocused();
@@ -545,7 +545,7 @@ test("the tab strip is one tab stop and arrow keys move between tabs", async ({ 
   await expect(accessTab(page)).toBeFocused();
   await expect(page.getByRole("tabpanel")).toContainText("Acessos entre clínicos");
   await page.keyboard.press("ArrowRight"); // wraps
-  await expect(page.getByRole("tab", { name: /Em consulta/ })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "Agenda" })).toBeFocused();
   await page.keyboard.press("End");
   await expect(accessTab(page)).toBeFocused();
 });
