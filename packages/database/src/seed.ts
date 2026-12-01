@@ -657,6 +657,15 @@ async function main() {
       { valor: "IMPAR",    codigo: "impar"    },
       { valor: "ALIANÇA",  codigo: "alianca"  },
     ]),
+    // No codigo: the Despesas form stores `codigo ?? valor`, and expense.category is shown as-is,
+    // so the label itself is the stored value (matches the categories the expense seed already uses).
+    seedGroup("TIPO_CATEGORIA_DESPESA", [
+      { valor: "Renda"         },
+      { valor: "Fornecimentos" },
+      { valor: "Utilidades"    },
+      { valor: "Manutenção"    },
+      { valor: "Formação"      },
+    ]),
     seedGroup("PROFILE_SETTINGS", [
       { valor: "Administrador/a", codigo: "admin"        },
       { valor: "Médico/a",        codigo: "doctor"       },

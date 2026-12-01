@@ -61,14 +61,14 @@ export const EFaturaConfigSchema = z.object({
   techplaceEntityId: z.string().min(1).max(100).nullable(),
   /** The Techplace user ("utilizador") the sales are issued as. */
   techplaceUserId: z.string().min(1).max(100).nullable(),
-  /** Only needed when Techplace asks for a JWT login instead of (or besides) an API key. */
+  /** Optional: the write routes take no login. A login only adds the check of the recorded total. */
   techplaceUsername: z.string().min(1).max(100).nullable(),
-  /** `tipoFatura` codes (Fatura-Recibo / Talão de Venda). Fatura (FT) is not sent: see M6b. */
-  techplaceTypeFR: z.string().min(1).max(20).nullable(),
-  techplaceTypeTV: z.string().min(1).max(20).nullable(),
+  /** `tipoFatura` record ids (Fatura-Recibo / Talão de Venda). Fatura (FT) is not sent: see M6b. */
+  techplaceTypeFR: z.string().min(1).max(100).nullable(),
+  techplaceTypeTV: z.string().min(1).max(100).nullable(),
   techplaceConditionId: z.string().min(1).max(100).nullable(),
   /** CAP payment method (cash, vinti4, bank_transfer, health_plan) → Techplace payment-method id. */
-  techplaceMethods: z.record(z.string().min(1).max(100)),
+  techplaceMethods: z.record(z.string(), z.string().min(1).max(100)),
   /** Used when registering a Service as a Techplace product. */
   techplaceIvaId: z.string().min(1).max(100).nullable(),
   techplaceUnitId: z.string().min(1).max(100).nullable(),

@@ -4,7 +4,7 @@ export const RiskLevelSchema = z.enum(["none", "low", "moderate", "high"]);
 export type RiskLevel = z.infer<typeof RiskLevelSchema>;
 
 const ClinicalNoteFieldsSchema = z.object({
-  appointmentId: z.string().uuid().optional(),
+  appointmentId: z.string().guid().optional(),
   sessionType: z.string().min(2).max(50),
   durationMinutes: z.number().int().positive().max(600).optional(),
   // May be empty here: a draft saves half-written. Finalizing is checked by finalNoteIssues().
@@ -74,6 +74,10 @@ const isoDay = z
   }, "Not a real calendar day");
 
 /** Pages are 1-based. The cap keeps `(page - 1) * limit` inside what the database can skip (an absurd page used to 500). */
+/** page/limit are optional for in-process callers; the controller's pipe always fills them. (Not z.input: zod 4 types a
+ * coerced field's input as unknown.) */
+type OptionalPaging<S extends z.ZodType> = Omit<z.output<S>, "page" | "limit"> & { page?: number; limit?: number };
+
 const pageNumber = z.coerce.number().int().positive().max(100_000).default(1);
 
 /** Filters for GET /clinical-notes (the doctor's history). Clinical text is encrypted at rest so
@@ -82,7 +86,7 @@ export const ClinicalNoteListQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   riskLevel: RiskLevelSchema.optional(),
   status: z.enum(["draft", "final"]).optional(),
-  appointmentId: z.string().uuid().optional(),
+  appointmentId: z.string().guid().optional(),
   from: isoDay.optional(),
   to: isoDay.optional(),
   // Same page/limit convention as the invoice list; the response stays a plain array (a short page
@@ -90,8 +94,7 @@ export const ClinicalNoteListQuerySchema = z.object({
   page: pageNumber,
   limit: z.coerce.number().int().positive().max(100).default(100),
 });
-// z.input: page/limit are optional for in-process callers; the controller's pipe always fills them.
-export type ClinicalNoteListQuery = z.input<typeof ClinicalNoteListQuerySchema>;
+export type ClinicalNoteListQuery = OptionalPaging<typeof ClinicalNoteListQuerySchema>;
 
 /** Paging for the per-patient lists (`GET /patients/:id/clinical-notes | prescriptions | referrals`). Still plain
  * arrays, newest first, a short page means "no more" — the same convention as GET /clinical-notes. */
@@ -99,7 +102,7 @@ export const ClinicalListQuerySchema = z.object({
   page: pageNumber,
   limit: z.coerce.number().int().positive().max(100).default(100),
 });
-export type ClinicalListQuery = z.input<typeof ClinicalListQuerySchema>;
+export type ClinicalListQuery = OptionalPaging<typeof ClinicalListQuerySchema>;
 
 export interface ClinicalNoteEntry {
   id: string;
@@ -130,7 +133,7 @@ export const ClinicalAccessLogQuerySchema = z.object({
   page: pageNumber,
   limit: z.coerce.number().int().positive().max(100).default(50),
 });
-export type ClinicalAccessLogQuery = z.input<typeof ClinicalAccessLogQuerySchema>;
+export type ClinicalAccessLogQuery = OptionalPaging<typeof ClinicalAccessLogQuerySchema>;
 
 export interface ClinicalAccessLogEntry {
   id: string;
@@ -160,7 +163,7 @@ export const PrescriptionItemSchema = z.object({
 });
 
 export const CreatePrescriptionSchema = z.object({
-  clinicalNoteId: z.string().uuid().optional(),
+  clinicalNoteId: z.string().guid().optional(),
   notes: z.string().max(500).optional(),
   items: z.array(PrescriptionItemSchema).min(1).max(50),
 });
@@ -188,9 +191,9 @@ export interface PrescriptionEntry {
 
 export const CreateReferralSchema = z
   .object({
-    clinicalNoteId: z.string().uuid().optional(),
+    clinicalNoteId: z.string().guid().optional(),
     type: z.enum(["internal", "external"]),
-    targetStaffId: z.string().uuid().optional(),
+    targetStaffId: z.string().guid().optional(),
     externalProviderName: z.string().trim().min(2).max(150).optional(),
     externalSpecialty: z.string().max(100).optional(),
     reason: z.string().trim().min(3).max(1000),

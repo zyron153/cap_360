@@ -7,12 +7,12 @@ export const PublicBookingSchema = z.object({
   dateOfBirth: dateOfBirthSchema,
   email: z.string().email().optional(),
   gender: z.enum(["male", "female", "other"]).default("other"),
-  serviceId: z.string().uuid(),
-  staffId: z.string().uuid(),
+  serviceId: z.string().guid(),
+  staffId: z.string().guid(),
   scheduledAt: z.string().datetime({ offset: true }),
   notes: z.string().max(500).optional(),
   consentGiven: z.literal(true, {
-    errorMap: () => ({ message: "O consentimento é obrigatório" }),
+    error: "O consentimento é obrigatório",
   }),
 });
 

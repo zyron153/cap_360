@@ -20,6 +20,7 @@ const SECTIONS: { label: string; nomes: string[] }[] = [
   { label: "Colaboradores", nomes: ["PROFILE_SETTINGS", "FUNCAO", "ESPECIALIDADE"] },
   { label: "Clínica",       nomes: ["TIPO_SERVICO", "TIPO_EXAME", "TIPO_CONSULTA"] },
   { label: "Planos",        nomes: ["TIPO_PLANO_SAUDE", "TIPO_SEGURADORA"] },
+  { label: "Financeiro",    nomes: ["TIPO_CATEGORIA_DESPESA"] },
   // Quick phrases of the clinical-note editor (records/note) — one group per section of the note.
   { label: "Registo clínico", nomes: ["FRASE_MOTIVO", "FRASE_OBSERVACOES", "FRASE_AVALIACAO", "FRASE_PLANO"] },
 ];

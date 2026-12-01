@@ -49,7 +49,7 @@ test("registering a new expense and approving it updates its status", async ({ p
 
   await page.getByRole("button", { name: "Nova Despesa" }).click();
   await page.getByPlaceholder("Ex: Material de escritório").fill(description);
-  await page.getByPlaceholder("Ex: Fornecimentos").fill("Manutenção");
+  await page.locator("label", { hasText: "Categoria" }).locator("xpath=following-sibling::select").selectOption({ label: "Manutenção" });
   await page.getByPlaceholder("0").fill("1500");
   await page.getByRole("button", { name: "Registar Despesa" }).click();
 
