@@ -1,5 +1,5 @@
 import { PipeTransform, Injectable, BadRequestException } from "@nestjs/common";
-import { ZodSchema } from "zod";
+import { ZodType } from "zod";
 
 /**
  * Per-route validation pipe: `@Body(new ZodValidationPipe(SomeSchema))`.
@@ -8,7 +8,7 @@ import { ZodSchema } from "zod";
  */
 @Injectable()
 export class ZodValidationPipe implements PipeTransform {
-  constructor(private readonly schema: ZodSchema) {}
+  constructor(private readonly schema: ZodType) {}
 
   transform(value: unknown) {
     const result = this.schema.safeParse(value);
@@ -16,7 +16,7 @@ export class ZodValidationPipe implements PipeTransform {
       throw new BadRequestException({
         statusCode: 400,
         error: "Validation Error",
-        message: result.error.errors.map((e) => ({
+        message: result.error.issues.map((e) => ({
           path: e.path.join("."),
           message: e.message,
         })),

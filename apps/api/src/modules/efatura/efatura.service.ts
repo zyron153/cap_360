@@ -665,13 +665,15 @@ export class EFaturaService {
     }
 
     const now = new Date();
-    const cv = cvParts(now);
     const items = this.items(sub);
     const itemsCents = items.reduce((s, i) => s + i.totalCents, 0);
     if (itemsCents !== totalCents) {
       throw new EFaturaError("TOTAL_MISMATCH", `A soma das linhas (${fmtCents(itemsCents)}) difere do total da fatura (${fmtCents(totalCents)})`, false);
     }
-    const sameDay = inv.payments.filter((p) => cvParts(p.paidAt).date === cv.date);
+    // The day of the last payment, not today: a retry after midnight must still see the invoice as
+    // paid. Techplace takes no sale date, so a late send is recorded on the day it is sent (M6b).
+    const paidDay = cvParts(new Date(Math.max(0, ...inv.payments.map((p) => p.paidAt.getTime())))).date;
+    const sameDay = inv.payments.filter((p) => cvParts(p.paidAt).date === paidDay);
     const paidSameDayCents = sameDay.reduce((s, p) => s + toCents(p.amount), 0);
     const nif = this.nifOf(sub);
     const decision = chooseDocument({ totalCents, paidSameDayCents, hasNif: !!nif });
@@ -687,18 +689,17 @@ export class EFaturaService {
     const kind = decision.kind;
     const methodId = pickMethod(sameDay.map((p) => ({ amountCents: toCents(p.amount), method: p.method })), cfg.methods);
 
-    // The sale names a customer (NIF) and products that must exist in Techplace first.
-    let customerExt: string | undefined;
-    if (nif && kind === "invoice_receipt") {
-      const name = normText(inv.patient.fullName ?? "").slice(0, 150);
-      if (name.length < 3) throw new EFaturaError("BAD_RECEIVER_NAME", "O nome do paciente é demasiado curto para a fatura", false);
-      const c = await this.techplace.syncCustomer(cfg.credentials, {
-        DESIG: name, NIF: nif, ESTADO: "A", IND_COLETIVO: "N", glb_user_ID: cfg.userId, Entidade_ID: cfg.entityId, CODIGO_EXT: nif,
-      });
-      // the customer is keyed by NIF, so "already there" is the normal answer from the second invoice on
-      if (!c.ok && c.code !== "DUPLICATE_ENTRY") throw new EFaturaError(c.code, c.message, false);
-      customerExt = nif;
-    }
+    // The sale names a customer and products that must exist in Techplace first. A sale without a
+    // customer is refused, so one without a NIF goes to a shared "Consumidor Final" record.
+    const receiverNif = kind === "invoice_receipt" ? nif : null;
+    const name = receiverNif ? normText(inv.patient.fullName ?? "").slice(0, 150) : "Consumidor Final";
+    if (name.length < 3) throw new EFaturaError("BAD_RECEIVER_NAME", "O nome do paciente é demasiado curto para a fatura", false);
+    const customerExt = receiverNif ?? "CAP360-CONSUMIDOR-FINAL";
+    const c = await this.techplace.syncCustomer(cfg.credentials, {
+      DESIG: name, ...(receiverNif ? { NIF: receiverNif } : {}), ESTADO: "A", IND_COLETIVO: "N", glb_user_ID: cfg.userId, Entidade_ID: cfg.entityId, CODIGO_EXT: customerExt,
+    });
+    // keyed by CODIGO_EXT, so "already there" is the normal answer from the second invoice on
+    if (!c.ok && c.code !== "DUPLICATE_ENTRY") throw new EFaturaError(c.code, c.message, false);
     const lines: TpLine[] = [];
     let discountCents = 0;
     const known = new Map<string, string>();
@@ -733,7 +734,13 @@ export class EFaturaService {
 
   /** The sale exists in Techplace: confirm it recorded our total, then mark the document issued. */
   private async finishTechplace(id: string, faturaId: string, cfg: TechplaceConfig, totalCents: number): Promise<void> {
-    const recorded = await this.techplace.saleTotal(cfg.credentials, faturaId);
+    // Reading a sale back needs a login. Without one the sale still counts as issued, with a warning.
+    let unchecked = false;
+    const recorded = await this.techplace.saleTotal(cfg.credentials, faturaId).catch((e) => {
+      if (!(e instanceof EFaturaError) || e.code !== "TP_UNAUTHORIZED") throw e;
+      unchecked = true;
+      return null;
+    });
     if (recorded != null && toCents(recorded) !== totalCents) {
       throw new EFaturaError(
         "TECHPLACE_TOTAL_MISMATCH",
@@ -741,7 +748,15 @@ export class EFaturaService {
         false
       );
     }
-    await this.prisma.eFaturaSubmission.update({ where: { id }, data: { status: "accepted", acceptedAt: new Date(), errorCode: null, errorMessage: null } });
+    await this.prisma.eFaturaSubmission.update({
+      where: { id },
+      data: {
+        status: "accepted",
+        acceptedAt: new Date(),
+        errorCode: unchecked ? "TECHPLACE_TOTAL_UNCHECKED" : null,
+        errorMessage: unchecked ? "Total não confirmado (sem acesso de leitura ao Techplace): confira a venda no Techplace" : null,
+      },
+    });
   }
 
   /** The Techplace product behind an invoice line: registered the first time a Service is invoiced. */

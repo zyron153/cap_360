@@ -124,20 +124,29 @@ See `PERFORMANCE_UPGRADES.md` for the full list.
 - [~] E-Fatura direct integration with DNRE (`modules/M6a-efatura-direct-integration.md`): signed XML (XAdES-BES), OAuth2 + PKCE, FTE/FRE/TVE + RCE per payment, FDC/NCE voids, gap-free numbering, sweeper — validated against the official XSD and sample documents; **not yet exercised on Homologação**, offline/contingency mode not implemented, IVA/exemption treatment to confirm with the accountant — **may be replaced by the Techplace transport below**
 - [~] **E-Fatura through Techplace** (`modules/M6b-efatura-techplace.md`; api.techplace.cv, a CV invoicing vendor that reports to
   DNRE for us) — phase 1 built 2026-10-06 behind `EFATURA_PROVIDER=techplace` (default `dnre`, so nothing changes until it is set);
-  replaces DNRE-direct only after Gate B. **Never run against Techplace** (no credentials). Its public API has no credit note, void,
+  replaces DNRE-direct only after Gate B. **Probed live 2026-12-01: no sale accepted yet** (HTTP 500). Its public API has no credit note, void,
   DNRE status/IUD, QR or webhook, and `/fatura/sincronizador` records one full payment only.
   - [x] Phase 1: Fatura-Recibo / Talão de Venda issue path, customer + product registration, unpaid Faturas / receipts / credit
     notes / voids parked as `TECHPLACE_UNSUPPORTED`, total read back from `GET /venda/id`, a lost answer is never auto-resent
     (`TECHPLACE_UNCERTAIN`), settings card + "Testar ligação", tests (mapper, client, service)
+  - [x] Live probe (2026-12-01) and the fixes it forced: `tipoFatura` is the type's record id, a sale without a NIF goes to a
+    "Consumidor Final" customer, the login is optional (`TECHPLACE_TOTAL_UNCHECKED` when the total cannot be read back)
+  - [ ] **Techplace: `/fatura/sincronizador` answers HTTP 500** — send the drafted message (500, API login, unauthenticated
+    write routes, DNRE setup)
+  - [x] Rehearsal from the CAP360 screens (2026-12-01): works up to Techplace's 500
+  - [x] A retry on a later day no longer treats a paid invoice as unpaid
+  - [ ] Run one real invoice from the CAP360 screens once the 500 is solved
+  - [ ] A late send is dated the day it is sent: ask Techplace for a sale-date field, confirm with the accountant
   - [ ] **Send the 14 questions to Techplace** — Gmail draft to techplace.cv@gmail.com saved 2026-10-07, not sent when this was
     written. 1–8 block the first live sale, 11 blocks Gate B
   - [ ] Get a Techplace test entity + credentials (API key and/or login, entity id, user id, `FR`/`TV` codes, payment-method and
     condition ids, IVA/unit ids); issue one Fatura-Recibo and one Talão on it, and confirm the four assumptions the code makes:
     `preco_unid` tax-inclusive, `desconto_financeiro` an amount, `cliente_externo` = the patient's NIF, one payment method per sale
-  - [ ] **Create the e-Fatura series for CAPCV on the clinic's PE account (efatura.cv) and enter it in Ilhapay
+  - [x] **Create the e-Fatura series for CAPCV on the clinic's PE account (efatura.cv) and enter it in Ilhapay
     (`Nº de Série`)** — until then Ilhapay refuses to create any document ("definir uma série … conta no portal PE"). Checked
     2026-10-08 (`ilhapay.techplace.cv`, login `atendimento.psi`, read-only; see M6b): the PE account is still needed, so
-    Techplace does **not** remove that step. Still open (Q1): does the clinic also need its own ICP-CV certificate?
+    Techplace does **not** remove that step. Series 2026 exists since 2026-12-01; LED code and access credentials are still
+    empty, so nothing reaches DNRE. Still open (Q1): does the clinic also need its own ICP-CV certificate?
   - [ ] Get the API side of CAPCV from Techplace: an api-key or CAIXA operator user + the entity/user uuids (the Ilhapay login
     is rejected by `api.techplace.cv/auth`), and confirm a sale posted to the API shows up in Ilhapay (credit notes, receipts
     and debit notes exist in the Ilhapay UI but not in the public API — Q11)

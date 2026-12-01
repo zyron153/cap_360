@@ -128,7 +128,7 @@ describe("TechplaceClientService other calls", () => {
       .mockResolvedValueOnce(ok([{ ID: "m-1", DESIG: "Dinheiro" }]))
       .mockResolvedValueOnce(ok([{ id: "c-1", DESCR: "30 dias" }]));
     expect(await client.lookups(KEY)).toEqual({
-      tipos: [{ id: "FR", name: "FR · Fatura-Recibo" }],
+      tipos: [{ id: "t-1", name: "FR · Fatura-Recibo" }],
       metodos: [{ id: "m-1", name: "Dinheiro" }],
       condicoes: [{ id: "c-1", name: "30 dias" }],
     });

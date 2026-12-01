@@ -22,7 +22,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       return response.status(400).json({
         statusCode: 400,
         error: "Validation Error",
-        message: exception.errors.map((e) => ({
+        message: exception.issues.map((e) => ({
           path: e.path.join("."),
           message: e.message,
         })),

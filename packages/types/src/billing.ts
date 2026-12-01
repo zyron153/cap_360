@@ -19,13 +19,13 @@ export const PaymentMethod = {
 export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];
 
 export const CreateInvoiceSchema = z.object({
-  patientId: z.string().uuid(),
-  appointmentId: z.string().uuid().optional(),
-  healthPlanId: z.string().uuid().optional(),
+  patientId: z.string().guid(),
+  appointmentId: z.string().guid().optional(),
+  healthPlanId: z.string().guid().optional(),
   items: z
     .array(
       z.object({
-        serviceId: z.string().uuid(),
+        serviceId: z.string().guid(),
         description: z.string().max(200),
         quantity: z.number().int().positive().default(1),
         unitPrice: z.number().positive(),
@@ -183,7 +183,7 @@ export interface EFaturaSubmission {
 }
 
 export const InvoiceListQuerySchema = z.object({
-  patientId: z.string().uuid().optional(),
+  patientId: z.string().guid().optional(),
   status: z
     .enum(["draft", "issued", "partially_paid", "paid", "overdue", "cancelled"])
     .optional(),

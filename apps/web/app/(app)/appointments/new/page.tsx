@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
@@ -58,7 +59,7 @@ export default function NewAppointmentPage() {
     enabled: !!(selectedService && selectedStaff && selectedDate),
   });
 
-  const { register, handleSubmit, setValue, formState: { errors } } = useForm<CreateAppointmentDto>({
+  const { register, handleSubmit, setValue, formState: { errors } } = useForm<z.input<typeof CreateAppointmentSchema>, unknown, CreateAppointmentDto>({
     resolver: zodResolver(CreateAppointmentSchema),
     defaultValues: { patientId: prefillPatientId, source: "web" },
   });

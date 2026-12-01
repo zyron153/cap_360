@@ -7,6 +7,7 @@ import { pt } from "date-fns/locale";
 import { Plus, TrendingDown, ChevronLeft, ChevronRight, AlertCircle, Paperclip, Check, X } from "lucide-react";
 import type { ExpenseEntry, PaginatedResponse } from "@cap/types";
 import { Modal } from "../../../components/ui/modal";
+import { ParametroSelect } from "../../../components/ui/parametro-select";
 import { useMessage } from "../../../components/ui/message-handler";
 import { usePermissions } from "../hooks/use-permissions";
 
@@ -311,7 +312,7 @@ export function DespesasTab() {
           </div>
           <div>
             <label className="block text-[12px] font-semibold text-dim-700 mb-1.5">Categoria *</label>
-            <input value={form.category} onChange={(e) => set("category", e.target.value)} placeholder="Ex: Fornecimentos" className={inputCls} />
+            <ParametroSelect nome="TIPO_CATEGORIA_DESPESA" value={form.category} onChange={(v) => set("category", v)} placeholder="Selecione…" className={inputCls} />
           </div>
           <div>
             <label className="block text-[12px] font-semibold text-dim-700 mb-1.5">Valor (CVE) *</label>

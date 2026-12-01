@@ -19,7 +19,7 @@ export const CreateStaffSchema = z.object({
   /// Which Company a corporate_hr account is scoped to (see Staff.companyId). Meaningless for
   /// every other role — not validated as required-when-corporate_hr here, since the invite flow
   /// only warns/omits rather than hard-failing on a mismatched combination.
-  companyId: z.string().uuid().optional(),
+  companyId: z.string().guid().optional(),
   availability: z.array(AvailabilitySchema).optional(),
 });
 export type CreateStaffDto = z.infer<typeof CreateStaffSchema>;

@@ -21,7 +21,7 @@ export interface TpIssueInput {
   kind: "invoice_receipt" | "sales_receipt";
   /** The submission id: Techplace's CODIGO_EXT for the sale. */
   codigoExt: string;
-  /** The customer's CODIGO_EXT (the NIF) when a fiscal customer was registered for this sale. */
+  /** The customer's CODIGO_EXT (the NIF, or the walk-in code). Techplace requires one. */
   customerExt?: string;
   lines: TpLine[];
   discountCents: number;

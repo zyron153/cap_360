@@ -13,10 +13,10 @@ export type AppointmentStatus =
   (typeof AppointmentStatus)[keyof typeof AppointmentStatus];
 
 export const CreateAppointmentSchema = z.object({
-  patientId: z.string().uuid(),
-  staffId: z.string().uuid(),
-  serviceId: z.string().uuid(),
-  roomId: z.string().uuid().optional(),
+  patientId: z.string().guid(),
+  staffId: z.string().guid(),
+  serviceId: z.string().guid(),
+  roomId: z.string().guid().optional(),
   scheduledAt: z.string().datetime({ offset: true }),
   notes: z.string().max(500).optional(),
   source: z.enum(["web", "whatsapp", "phone", "walk_in"]).default("web"),
@@ -27,8 +27,8 @@ export const CreateAppointmentSchema = z.object({
 export type CreateAppointmentDto = z.infer<typeof CreateAppointmentSchema>;
 
 export const AvailabilityQuerySchema = z.object({
-  serviceId: z.string().uuid(),
-  staffId: z.string().uuid().optional(),
+  serviceId: z.string().guid(),
+  staffId: z.string().guid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format: YYYY-MM-DD"),
 });
 export type AvailabilityQuery = z.infer<typeof AvailabilityQuerySchema>;
@@ -90,8 +90,8 @@ const isoDate = z
 export const AppointmentCalendarQuerySchema = z.object({
   from: isoDate,
   to: isoDate,
-  staffId: z.string().uuid().optional(),
-  patientId: z.string().uuid().optional(),
+  staffId: z.string().guid().optional(),
+  patientId: z.string().guid().optional(),
 });
 export type AppointmentCalendarQuery = z.infer<
   typeof AppointmentCalendarQuerySchema
@@ -99,10 +99,10 @@ export type AppointmentCalendarQuery = z.infer<
 
 export const CreateAppointmentSeriesSchema = z
   .object({
-    patientId: z.string().uuid(),
-    staffId: z.string().uuid(),
-    serviceId: z.string().uuid(),
-    roomId: z.string().uuid().optional(),
+    patientId: z.string().guid(),
+    staffId: z.string().guid(),
+    serviceId: z.string().guid(),
+    roomId: z.string().guid().optional(),
     scheduledAt: z.string().datetime({ offset: true }),
     notes: z.string().max(500).optional(),
     source: z.enum(["web", "whatsapp", "phone", "walk_in"]).default("web"),
@@ -128,9 +128,9 @@ export interface AppointmentSeriesResult {
 }
 
 export const JoinWaitlistSchema = z.object({
-  patientId: z.string().uuid(),
-  serviceId: z.string().uuid(),
-  staffId: z.string().uuid().optional(),
+  patientId: z.string().guid(),
+  serviceId: z.string().guid(),
+  staffId: z.string().guid().optional(),
   preferredDateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   preferredDateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   notes: z.string().max(300).optional(),

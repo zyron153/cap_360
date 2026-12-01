@@ -1,6 +1,6 @@
 # M6b — e-Fatura through Techplace (api.techplace.cv)
 
-> Status: **phase 1 built, not run against Techplace** (no credentials, no sandbox). Off by default:
+> Status: **phase 1 built; probed live 2026-12-01, no sale accepted yet** (Techplace answers HTTP 500). Off by default:
 > the API keeps using the DNRE-direct transport ([M6a](M6a-efatura-direct-integration.md)) unless
 > `EFATURA_PROVIDER=techplace` is set. The DNRE-direct code is deleted only after Gate B below.
 > Source: Techplace's public docs (https://api.techplace.cv, 148 endpoints), read 2026-10-06.
@@ -38,6 +38,18 @@ which no Ilhapay page shows).
 - **Not verified:** that a sale posted to `api.techplace.cv/fatura/sincronizador` lands in this Ilhapay entity,
   and which uuid is its `entidadeID`/`utilizador` (the Ilhapay user id `5230c188-…` looks like the latter).
 
+## Live probe (2026-12-01, test account)
+
+Run with CAP360's own mapper and client from a throwaway script, then rehearsed from the screens on the local stack
+(settings → invoice → cash payment), which stops at the same HTTP 500.
+
+- `POST /auth` still 401 for `atendimento.psi` (the password works on Ilhapay). Write routes and reference lists take **no login**; `GET /venda/id` needs one (401).
+- CAPCV's `entidadeID` and user id come from Ilhapay and are deliberately not written here (public repository). Series 2026 now exists; repository *Teste*; LED and access credentials still empty, so nothing reaches DNRE.
+- Product and customer registration work; a customer needs no NIF; a repeat answers `DUPLICATE_ENTRY`.
+- `tipoFatura` must be the type's **record id** ("FR"/"TV" → "Tipo de fatura não encontrado"). `cliente_externo` is **required** and is the customer's `CODIGO_EXT`.
+- With both right, `/fatura/sincronizador` answered **HTTP 500** and recorded nothing. **Open.** A message to Techplace is drafted (kept out of git).
+- Test records left in Ilhapay: service "TESTE CAP360 - Consulta" (98058), customer "TESTE CAP360 (nao usar)" (25291, NIF 999999999). "Consumidor Final" (15664) is the one CAP360 uses.
+
 ## What Techplace's API gives us (and what it does not)
 
 | Need | Route | Notes |
@@ -62,8 +74,9 @@ the invoice detail panel). Only the preparation/sending changed — `techplace/`
 
 | Situation | Result |
 |---|---|
-| Paid in full the day it is issued, patient has a NIF | **Fatura-Recibo**: customer (NIF) registered, products registered, sale posted, `accepted` with `externalId`/`externalCode` |
-| Paid in full, no NIF, < 20 000 CVE | **Talão de Venda**, no customer |
+| Paid in full on one day (that of the last payment), patient has a NIF | **Fatura-Recibo**: customer (NIF) registered, products registered, sale posted, `accepted` with `externalId`/`externalCode` |
+| Paid in full on one day, no NIF, < 20 000 CVE | **Talão de Venda**, to the shared customer "Consumidor Final" (`CAP360-CONSUMIDOR-FINAL`) |
+| No login that can read the sale back | `accepted` with `TECHPLACE_TOTAL_UNCHECKED` and a warning: check the total in Techplace |
 | Unpaid or partly paid, patient has a NIF (a Fatura) | parked `pending` / `TECHPLACE_UNSUPPORTED` — the sync route records one full payment |
 | Receipt for a payment already inside a Fatura-Recibo/Talão | `not_required` |
 | Any other receipt, a credit note, a void | parked `TECHPLACE_UNSUPPORTED` — a human does it in Techplace |
@@ -79,7 +92,7 @@ Connection refused / DNS failure (the request never left) and 429 are retried no
 - `preco_unid` is the **tax-inclusive** unit price (CAP prices are). After posting, the service reads
   `VALOR_FATURA` back and stops on a mismatch, so a wrong guess cannot reach the books silently.
 - `desconto_financeiro` is an amount; a health-plan (negative) line is sent as the discount.
-- `cliente_externo` is the customer's `CODIGO_EXT`; we use the patient's **NIF** as that code.
+- `cliente_externo` is the customer's `CODIGO_EXT` (confirmed 2026-12-01); we use the patient's **NIF** as that code.
 - One payment method per sale (the largest same-day payment names it).
 - Techplace deduplicates nothing on `CODIGO_EXT` (we send the submission id anyway).
 - If product registration answers "already exists" we cannot read the id back: an admin sets
@@ -89,8 +102,8 @@ Connection refused / DNS failure (the request never left) and 429 are retried no
 
 `EFATURA_PROVIDER=techplace` (API env; default `dnre`) and optional `TECHPLACE_BASE_URL` (default
 `https://api.techplace.cv`, fixed — not admin-editable). Everything else is in *Configurações →
-Integrações → E-Fatura CV* (admin): API key and/or login, entity id, user id, document type codes
-(`FR`, `TV`), payment condition, payment-method ids, IVA/unit ids for new products, and the generic
+Integrações → E-Fatura CV* (admin): entity id, user id, optional API key or login, document type
+**record ids** (Fatura-Recibo, Talão de Venda), payment condition, payment-method ids, IVA/unit ids for new products, and the generic
 product for invoice lines without a service. *Testar ligação* lists the ids it can. Secrets are
 write-only and stored encrypted with the other e-Fatura secrets.
 
@@ -119,6 +132,8 @@ write-only and stored encrypted with the other e-Fatura secrets.
 12. Rate limits, uptime commitment, and contingency if Techplace is down for more than 24 h.
 13. Is `desconto_financeiro` an amount or a percentage?
 14. Data protection: Techplace becomes a processor of patient name, NIF and service names — is there a data-processing agreement?
+15. Can the sync route take the sale date? A send retried after an outage is recorded on the day it is sent, not the day
+    it was paid (accountant to confirm that is acceptable).
 
 ## Phases
 

@@ -1,9 +1,19 @@
 # PROGRESS
 
-> Snapshot overwritten each session. Última atualização: 2026-10-23.
+> Snapshot overwritten each session. Última atualização: 2026-12-01.
 > Detalhe completo em [REVIEW.md](REVIEW.md) e [TODO.md](TODO.md).
 
 ## Done
+
+- **e-Fatura pelo Techplace — teste real e correções, 2026-12-01.** Artigo e cliente registados na conta de teste; **a
+  venda ainda não passa** (`/fatura/sincronizador` responde HTTP 500, nada fica registado). Corrigido: `tipoFatura` é o ID
+  do tipo, venda sem NIF vai para "Consumidor Final", login opcional (aviso quando o total não é confirmado). Ensaio a
+  partir dos ecrãs (configurações → fatura → pagamento): funciona até ao 500 do Techplace. Corrigido também o reenvio num
+  dia posterior, que tratava a fatura paga como por pagar (a venda atrasada fica com a data do envio). Detalhe em
+  [M6b](modules/M6b-efatura-techplace.md).
+- **Dependências.** zod 4, nodemailer 10, @hookform/resolvers; pins de segurança; o `Dependency audit` deixou de bloquear
+  deploys ([DEPLOYMENT.md](DEPLOYMENT.md)). Categoria da despesa passa a lista parametrizada
+  (`TIPO_CATEGORIA_DESPESA`, no seed).
 
 - **Agenda do médico + estado "Em curso" + editor form-first — verificado e em staging, 2026-10-23.** Pedido: o
   médico vê a lista de consultas confirmadas do dia/semana com o estado de cada uma; só a receção faz check-in; o médico

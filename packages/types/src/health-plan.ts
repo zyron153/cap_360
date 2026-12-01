@@ -8,7 +8,7 @@ export const CreateHealthPlanProductSchema = z.object({
   description:    z.string().max(500).optional(),
   monthlyFee:     z.number().positive(),
   maxMembers:     z.number().int().positive().optional(),
-  coverageRules:  z.record(z.unknown()).optional(),
+  coverageRules:  z.record(z.string(), z.unknown()).optional(),
   // Renewal cycle length in months (1 = monthly, 12 = annual). Omitted = server default of 1.
   durationMonths: z.number().int().positive().max(60).optional(),
   // Sessions/appointments included per cycle, shared across every member of a plan on this
@@ -24,11 +24,11 @@ export type UpdateHealthPlanProductDto = z.infer<typeof UpdateHealthPlanProductS
 // ─── Health Plan ─────────────────────────────────────────────────────────────
 
 export const CreateHealthPlanSchema = z.object({
-  productId:       z.string().uuid(),
-  companyId:       z.string().uuid().optional(),
+  productId:       z.string().guid(),
+  companyId:       z.string().guid().optional(),
   // Patients to enroll as members at creation time (optional — a plan can be created empty, same
   // as companies/products, and get members attached afterward via POST .../members).
-  memberPatientIds: z.array(z.string().uuid()).max(50).optional(),
+  memberPatientIds: z.array(z.string().guid()).max(50).optional(),
   // Omitted = server generates one (race-safe, see HealthPlansRepository.nextPlanNumber) — the
   // client used to compute this itself (count of existing plans + 1), which could collide under
   // concurrent submissions. Still overridable: an admin typing a specific number is respected as-is.
@@ -40,7 +40,7 @@ export const CreateHealthPlanSchema = z.object({
 export type CreateHealthPlanDto = z.infer<typeof CreateHealthPlanSchema>;
 
 export const AddHealthPlanMemberSchema = z.object({
-  patientId: z.string().uuid(),
+  patientId: z.string().guid(),
 });
 
 export type AddHealthPlanMemberDto = z.infer<typeof AddHealthPlanMemberSchema>;

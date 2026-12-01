@@ -226,7 +226,7 @@ export function EFaturaSettings() {
               </Field>
             </Section>
 
-            <Section title="Ligação ao Techplace" hint="Dados fornecidos pelo Techplace. A chave e a palavra-passe nunca voltam a ser mostradas.">
+            <Section title="Ligação ao Techplace" hint="Chave, utilizador e palavra-passe são opcionais: sem eles a fatura é enviada, mas o total não é confirmado. Nunca voltam a ser mostrados.">
               <Field label="Chave de API">
                 <input type="password" autoComplete="off" className={inputCls} value={tpApiKey}
                   placeholder={view.hasTechplaceApiKey ? "•••••••• (guardada — preencha para substituir)" : ""}
@@ -251,7 +251,7 @@ export function EFaturaSettings() {
                   className="inline-flex items-center gap-2 border border-brand-600 text-brand-700 hover:bg-brand-50 font-semibold px-4 py-2 rounded-[10px] text-[12px] disabled:opacity-60">
                   <Link2 style={{ width: 13, height: 13 }} />{testTechplace.isPending ? "A testar…" : "Testar ligação"}
                 </button>
-                <p className="text-[10px] text-dim-400">Guarde a configuração antes de testar. Lista os códigos a copiar para os campos abaixo.</p>
+                <p className="text-[10px] text-dim-400">Guarde a configuração antes de testar. Lista os IDs a copiar para os campos abaixo.</p>
               </div>
               {lists.length > 0 && (
                 <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4 rounded-[10px] border border-dim-100 bg-dim-50 p-3.5">

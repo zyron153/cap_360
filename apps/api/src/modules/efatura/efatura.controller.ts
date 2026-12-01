@@ -86,7 +86,6 @@ export class EFaturaController {
   @HttpCode(HttpStatus.OK)
   async testTechplace() {
     const creds = await this.config.getTechplaceCredentials();
-    if (!creds) return { error: "Preencha a chave de API, ou o utilizador e a palavra-passe, do Techplace primeiro" };
     try {
       return await this.techplace.lookups(creds);
     } catch (e) {
