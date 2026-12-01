@@ -132,7 +132,8 @@ reminder-reply routing, 24h window, idempotency, delivery-status ordering) and
 setup.ts` mirrors `main.ts`'s pipes/filters/prefix) against the real dev Postgres + Redis — no
 mocks, no testcontainers (there's no isolated test DB locally; CI's ephemeral `postgres:16-alpine`
 service is the only truly isolated instance). Each spec creates and tears down its own fixtures by
-id — never a truncate. 4 files, 9 tests, picked for highest real-world value rather than blanket
+id — never a truncate. A spec that books appointments uses `createBookableDoctor` (`setup.ts`) rather than a seeded
+doctor, whose hours anyone can change in the app. 4 files, 9 tests, picked for highest real-world value rather than blanket
 coverage:
 
 - **`booking-conflict.integration-spec.ts`** — a second booking for the same staff+slot gets a real

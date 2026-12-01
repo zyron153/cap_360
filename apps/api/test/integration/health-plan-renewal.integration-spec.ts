@@ -1,7 +1,7 @@
 import request from "supertest";
 import { INestApplication } from "@nestjs/common";
 import { PrismaService } from "../../src/prisma/prisma.service";
-import { createTestApp } from "./setup";
+import { createBookableDoctor, createTestApp } from "./setup";
 
 /** ~3 weeks out, nudged off any weekend — same reasoning as booking-conflict.integration-spec.ts's
  * own helper: clear of business-hours/availability rejections a same-day or weekend slot could hit. */
@@ -110,6 +110,7 @@ describe("Health Plans — renewal (integration)", () => {
     let sessionPatientId: string;
     let staffId: string;
     let serviceId: string;
+    let doctor: Awaited<ReturnType<typeof createBookableDoctor>>;
     const appointmentIds: string[] = [];
 
     beforeAll(async () => {
@@ -125,10 +126,8 @@ describe("Health Plans — renewal (integration)", () => {
       });
       sessionProductId = product.id;
 
-      const staff = await prisma.staff.findUniqueOrThrow({ where: { email: "dr.silva@cap.cv" } });
-      staffId = staff.id;
-      const service = await prisma.service.findUniqueOrThrow({ where: { code: "CONS-GERAL" } });
-      serviceId = service.id;
+      doctor = await createBookableDoctor(prisma);
+      ({ staffId, serviceId } = doctor);
 
       const patient = await prisma.patient.create({
         data: {
@@ -153,6 +152,7 @@ describe("Health Plans — renewal (integration)", () => {
       await prisma.healthPlanMember.deleteMany({ where: { patientId: sessionPatientId } });
       await prisma.invoice.deleteMany({ where: { patientId: sessionPatientId } });
       await prisma.patient.delete({ where: { id: sessionPatientId } });
+      await doctor.remove();
       // The session-lifecycle plan itself is also in the shared `planIds` array, but the outer
       // describe's afterAll (which sweeps that array) runs after this one — delete it here too so
       // the product FK is free by the time this afterAll deletes the product.

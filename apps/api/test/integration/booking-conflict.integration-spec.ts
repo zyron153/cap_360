@@ -1,7 +1,7 @@
 import request from "supertest";
 import { INestApplication } from "@nestjs/common";
 import { PrismaService } from "../../src/prisma/prisma.service";
-import { createTestApp } from "./setup";
+import { createBookableDoctor, createTestApp } from "./setup";
 
 /** ~2 weeks out, nudged off any weekend — clear of the seeded appointments (all in the past
  * relative to "today") and of Cabo Verde's public holidays (fixed calendar dates, none fall in
@@ -21,16 +21,15 @@ describe("Appointments — booking conflict (integration)", () => {
   let patientId: string;
   let staffId: string;
   let serviceId: string;
+  let doctor: Awaited<ReturnType<typeof createBookableDoctor>>;
   const appointmentIds: string[] = [];
 
   beforeAll(async () => {
     app = await createTestApp();
     prisma = app.get(PrismaService);
 
-    const staff = await prisma.staff.findUniqueOrThrow({ where: { email: "dr.silva@cap.cv" } });
-    staffId = staff.id;
-    const service = await prisma.service.findUniqueOrThrow({ where: { code: "CONS-GERAL" } });
-    serviceId = service.id;
+    doctor = await createBookableDoctor(prisma);
+    ({ staffId, serviceId } = doctor);
 
     const patient = await prisma.patient.create({
       data: {
@@ -49,6 +48,7 @@ describe("Appointments — booking conflict (integration)", () => {
       await prisma.appointment.deleteMany({ where: { id: { in: appointmentIds } } });
     }
     await prisma.patient.delete({ where: { id: patientId } });
+    await doctor.remove();
     await app.close();
   });
 

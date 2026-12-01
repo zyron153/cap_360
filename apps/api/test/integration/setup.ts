@@ -3,6 +3,7 @@ import { INestApplication, Logger } from "@nestjs/common";
 import cookieParser from "cookie-parser";
 import { AppModule } from "../../src/app.module";
 import { HttpExceptionFilter } from "../../src/common/filters/http-exception.filter";
+import { PrismaService } from "../../src/prisma/prisma.service";
 
 /** Bootstraps the real, fully-wired app (same pipes/filters/prefix as main.ts) against the real
  * dev Postgres + Redis from apps/api/.env — these tests exercise actual HTTP + DB behavior, not
@@ -29,4 +30,31 @@ export async function createTestApp({ authBypass = true }: { authBypass?: boolea
   app.useGlobalFilters(new HttpExceptionFilter());
   await app.init();
   return app;
+}
+
+/** A throwaway doctor (available every day 08:00–18:00) and service for specs that book appointments, so editing
+ * the seeded staff/services in the app can't break them. Call `remove()` after deleting their appointments and
+ * invoices. Clinic opening hours and public holidays still come from the database. */
+export async function createBookableDoctor(prisma: PrismaService) {
+  const stamp = Date.now();
+  const staff = await prisma.staff.create({
+    data: {
+      fullName: "IT Bookable Doctor",
+      email: `it-bookable-${stamp}@cap.cv`,
+      passwordHash: "!", // not a valid hash: nobody can log in as this account
+      role: "doctor",
+      availability: { create: [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({ dayOfWeek, startTime: "08:00", endTime: "18:00" })) },
+    },
+  });
+  const service = await prisma.service.create({ data: { name: "IT Consulta", code: `IT-${stamp}`, durationMinutes: 30, price: 1000 } });
+
+  return {
+    staffId: staff.id,
+    serviceId: service.id,
+    async remove() {
+      await prisma.service.delete({ where: { id: service.id } });
+      await prisma.staffAvailability.deleteMany({ where: { staffId: staff.id } });
+      await prisma.staff.delete({ where: { id: staff.id } });
+    },
+  };
 }
