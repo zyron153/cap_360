@@ -192,6 +192,22 @@ test("with the release gate off there is no picker", async ({ page }) => {
   await expect(search(page)).toHaveCount(0);
 });
 
+// A later release can retire a code. Copying it would make the server refuse every autosave of the new note.
+test("repeating the previous diagnoses leaves out a code the classification no longer has", async ({ page, request }) => {
+  await createNote(request, {
+    diagnoses: [{ code: "6B00", role: "principal", certainty: "confirmed" }, { code: "6B43", role: "secondary", certainty: "confirmed" }],
+  });
+  const draft = await createNote(request, { draft: true });
+  await page.route(/\/api\/icd\?q=6B00(&|$)/, (route) => route.fulfill({ json: [] })); // 6B00 is "retired"
+  await page.goto(`/records/note?noteId=${draft.id}`);
+
+  await page.getByRole("button", { name: "Repetir diagnósticos anteriores" }).click();
+  await expect(radio(page, "Função — 6B43", "Principal")).toBeChecked(); // someone has to be the principal
+  await expect(remove(page, "6B00")).toHaveCount(0);
+  await expect(page.getByText("Já não existe na CID-11 atual: 6B00.")).toBeVisible();
+  await expect.poll(async () => (await noteById(request, draft.id)).diagnoses.map((d) => `${d.code}:${d.role}`)).toEqual(["6B43:principal"]);
+});
+
 test("two tabs that change the diagnoses differently are asked to choose", async ({ page, context, request }) => {
   const draft = await createNote(request, { draft: true });
   const second = await context.newPage();

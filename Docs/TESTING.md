@@ -264,6 +264,15 @@ or failed report explains itself; the tab strip is one tab stop with arrow keys;
 and the endpoint refuses them; one test runs against the real API. Note: the lists are fetched with a
 `?page=&limit=` query, so a stub of one must end its URL glob with `*`.
 
+#### CID-11 Diagnosis — ✅ `apps/web/e2e/clinical-note-diagnosis.spec.ts`
+Search, add, role and certainty, autosave and finalize; repeat the previous session's codes (leaving out one the
+classification no longer has); the history views; Enter never saving the note or picking a stale result; removal
+while a save is in flight; the release gate off; the two-tab merge.
+
+#### Web unit tests — `apps/web/tests/*.test.mjs`
+Node's own runner (`pnpm --filter @cap/web test`, part of `pnpm test` and CI), for pure modules that import only types:
+today the two-tab merge of the diagnosis list.
+
 #### Responsive Shell — ✅ `apps/web/e2e/responsive-shell.spec.ts`
 Read-only. On every main route **and every tab of it**, at 390px and 820px, asserts that nothing is
 **clipped** (content that starts inside an `overflow: hidden` container but runs past it — hidden clips, it

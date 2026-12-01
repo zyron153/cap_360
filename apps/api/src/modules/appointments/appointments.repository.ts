@@ -2,6 +2,17 @@ import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { Prisma } from "@cap/database";
 
+/** A consulta is "registada" once any clinician has FINALIZED a note for it (a draft doesn't count).
+ * Selects an id only: reception gets the yes/no, never the note. */
+export const FINAL_NOTE_INCLUDE = {
+  clinicalNotes: { where: { finalizedAt: { not: null } }, select: { id: true }, take: 1 },
+} satisfies Prisma.AppointmentInclude;
+
+export function withHasRecord<T extends object>(row: T) {
+  const { clinicalNotes, ...rest } = row as T & { clinicalNotes?: unknown[] };
+  return { ...(rest as T), hasRecord: !!clinicalNotes?.length };
+}
+
 @Injectable()
 export class AppointmentsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -14,16 +25,18 @@ export class AppointmentsRepository {
     return this.prisma.appointment.count(args);
   }
 
-  findById(id: string) {
-    return this.prisma.appointment.findFirst({
+  async findById(id: string) {
+    const row = await this.prisma.appointment.findFirst({
       where: { id, deletedAt: null },
       include: {
         patient: { select: { id: true, fullName: true, phone: true } },
         staff: { select: { id: true, fullName: true, role: true } },
         service: { select: { id: true, name: true, durationMinutes: true, price: true } },
         room: { select: { id: true, name: true } },
+        ...FINAL_NOTE_INCLUDE,
       },
     });
+    return row && withHasRecord(row);
   }
 
   /** A retried "create appointment" request (double-click, timeout retry) with the same

@@ -55,6 +55,7 @@ type AppointmentDetail = {
   staff: { id: string; fullName: string; role: string } | null;
   service: { id: string; name: string; durationMinutes: number; price?: number } | null;
   room: { id: string; name: string } | null;
+  hasRecord: boolean;
 };
 
 type Appointment = {
@@ -261,6 +262,7 @@ export default function AppointmentsPage() {
     queryKey: ["appointment", selectedId],
     queryFn: () => fetch(`/api/appointments/${selectedId}`).then((r) => r.json()),
     enabled: !!selectedId,
+    staleTime: 0, // the doctor finalizes the note elsewhere: reopening must show "Concluída" right away
   });
 
   function set<K extends keyof typeof BLANK_APPT>(k: K, v: (typeof BLANK_APPT)[K]) { setForm((f) => ({ ...f, [k]: v })); }
@@ -909,7 +911,10 @@ export default function AppointmentsPage() {
             </div>
             {TRANSITIONS[detail.status] && !completingOpen && (
               <div className="flex gap-2">
-                {TRANSITIONS[detail.status].filter((t) => t.status !== "checked_in" || canCheckIn).map(({ status, label, primary }) => (
+                {TRANSITIONS[detail.status]
+                  .filter((t) => t.status !== "checked_in" || canCheckIn)
+                  .filter((t) => t.status !== "completed" || detail.hasRecord || isAdmin) // no registo, no conclusion
+                  .map(({ status, label, primary }) => (
                   <button
                     key={status}
                     disabled={statusMutation.isPending}
@@ -956,6 +961,9 @@ export default function AppointmentsPage() {
               <p className="text-[12px] font-semibold text-emerald-800">
                 Confirmar duração da consulta
               </p>
+              {!detail.hasRecord && (
+                <p className="text-[11px] text-amber-700 -mt-1.5">Esta consulta ainda não tem nota clínica finalizada.</p>
+              )}
               <p className="text-[11px] text-dim-500 -mt-1.5">
                 Isto gera automaticamente um rascunho de fatura com o valor calculado a partir da duração confirmada.
               </p>

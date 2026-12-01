@@ -122,6 +122,8 @@ Key routes:
   "Concluída" prompts for the actual time spent (defaulting to the scheduled duration); this is
   written onto `Appointment.durationMinutes` and drives the price of the draft invoice
   auto-generated on completion — see `Docs/modules/M6-billing-invoicing.md` §2.2
+- ✅ **Registo before conclusion (2026-12-01):** a Consulta can only be marked "Concluída" once a finalized clinical
+  note is linked to it (any status, enforced by the API; admin is the exception). The button stays hidden until then.
 - ✅ **Fixed.** Status transitions are now validated server-side (`pending → confirmed/cancelled`,
   `confirmed → checked_in/completed/no_show/cancelled`, `checked_in → in_progress/completed/no_show/cancelled`,
   `in_progress → completed/cancelled` (**"Em curso"**, 2026-10-14: reception checks in — `checked_in` is refused with 403 for anyone

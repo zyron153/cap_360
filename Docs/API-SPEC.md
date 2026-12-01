@@ -143,12 +143,16 @@ Body: { "status": "confirmed | checked_in | in_progress | completed | cancelled 
   "cancellationReason": "string (optional)", "durationMinutes": "1-600 (optional)" }
 Response 200: Updated appointment (plus "invoiceWarning": string, only present if the auto-draft
               invoice below failed). Marking "completed" auto-creates a draft invoice for the service.
-Response 400: requested status isn't a valid transition from the appointment's current status
+Response 400: requested status isn't a valid transition from the appointment's current status, or "completed"
+              without a finalized clinical note (non-admin)
 Response 403: `checked_in` by anyone but reception/admin, or `in_progress` by anyone but a doctor/admin
 ```
 **"Em curso" (2026-10-14).** Reception checks the patient in (`checked_in`); the doctor then starts the consultation
 (`checked_in → in_progress`, stamps `startedAt`) and concludes it (`in_progress → completed`). `in_progress` may only
-be completed or cancelled. `checked_in → completed` is still accepted (reception closing a visit without a doctor).
+be completed or cancelled.
+**Registo before conclusion (2026-12-01).** `completed` returns 400 from any status unless a **finalized** clinical note
+is linked to the appointment (a draft doesn't count); admin may conclude without one. `GET /appointments` and
+`GET /appointments/:id` expose this as `hasRecord: boolean` (never the note itself).
 `durationMinutes` is the actual time spent, confirmed when marking "completed" — it's written onto
 the appointment and, when the service has a known standard duration, scales the auto-created draft
 invoice's price: `unitPrice = (durationMinutes / service.durationMinutes) * service.price`. Omit it

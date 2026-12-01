@@ -5,14 +5,24 @@
 
 ## Done
 
+- **Sem registo não se conclui a consulta, 2026-12-01 — em `master`, sem deploy.** Concluir passa a exigir uma nota
+  clínica **finalizada** ligada à marcação (um rascunho não conta), a partir de qualquer estado; o admin é a exceção. A API
+  recusa (400) e o botão fica escondido até haver registo (`hasRecord` nas marcações, sem conteúdo da nota). Deixa de
+  existir o caminho em que a receção fechava uma visita sem médico.
+  **Verificação:** unitários das marcações 87/87; typecheck da API e web; integração de acesso a notas verde.
+  `health-plan-renewal` **falha** ao criar a marcação (400 em vez de 201), antes do passo de conclusão — causa por apurar.
+  **Por verificar:** os ecrãs no browser (perfil receção) e a suite e2e.
+
 - **Diagnóstico CID-11 na consulta (fase 1), 2026-12-01 — em `master`, sem deploy.**
   Pesquisa CID-11 (2026-01) no editor da nota, vários diagnósticos (principal/secundário, provisório/confirmado),
   cifrados na nota, visíveis no histórico. **Desligado em staging e produção** até `CID11_ENABLED=true`; em produção só
   com títulos em português europeu autorizados pela OMS (pedido redigido, não enviado). Corrigido de caminho: um `PATCH` sem `riskLevel` repunha o risco em "none".
   **Verificação:** unitários da API 851/852 (um teste HTTP do e-Fatura falha sob carga e passa sozinho); specs de
-  integração de acesso a notas 38/38 (antes das correções da revisão); e2e do diagnóstico 9/10. **Por verificar:** a
-  suite e2e completa, o teste de dois separadores, e as migrações numa base vazia (o Docker parou; o CI cobre as
-  migrações).
+  integração de acesso a notas 38/38 (antes das correções da revisão); e2e do diagnóstico 9/10. Depois: o CI passou em `master`
+  (inclui migrações numa base vazia); e2e do diagnóstico 11/11 e das notas (extras, rascunho, editor) verdes, com uma
+  falha de rede (`ECONNRESET`) que não se repetiu. "Repetir diagnósticos anteriores" deixa de copiar um código que a
+  classificação já não tem; a junção da lista entre separadores tem testes (`apps/web/tests`, `pnpm test`).
+  **Por verificar:** a suite e2e completa.
   Por fazer: declaração em PDF e estatísticas (fases 2 e 3). Detalhe em
   [M7](modules/M7-clinical-records-emr.md) §2.1.
 

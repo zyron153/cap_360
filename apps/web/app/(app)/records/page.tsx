@@ -26,6 +26,7 @@ type QueueAppointment = {
   patient: { fullName: string | null };
   service: { name: string };
   staff?: { id: string; fullName: string };
+  hasRecord: boolean;
 };
 
 const CARD = "bg-white rounded-[16px] border border-dim-200 shadow-[0_1px_4px_rgba(0,0,0,.08),0_0_0_1px_rgba(0,0,0,.03)] overflow-hidden";
@@ -231,6 +232,8 @@ function QueueSection({ appts, noteByAppt, conclude, loading, error, meId, isAdm
             const waitingStart = a.status === "checked_in";
             const live = a.status === "in_progress";
             const finalNote = !!note && !isDraft(note);
+            // hasRecord also covers another clinician's note; finalNote covers one saved since the last poll.
+            const registered = a.hasRecord || finalNote;
             const name = a.patient.fullName ?? "Paciente";
             // Another clinician's patient (a doctor covering with "Todos"): notes are author-scoped, so
             // "Sem nota" would only mean "none *visible to you*" — say nothing until they write their own.
@@ -275,11 +278,11 @@ function QueueSection({ appts, noteByAppt, conclude, loading, error, meId, isAdm
                           {!note ? "Registar" : isDraft(note) ? "Continuar rascunho" : "Ver nota"}
                         </Link>
                       )}
-                      {live && completingId !== a.id && (
+                      {live && (registered || isAdmin) && completingId !== a.id && (
                         <button
                           onClick={() => { setCompletingId(a.id); setDuration(String(a.durationMinutes)); }}
                           className={`text-[12px] font-semibold px-3.5 py-2 rounded-[8px] transition-colors shrink-0 ${
-                            finalNote ? "bg-brand-700 hover:bg-brand-800 text-white" : "border border-dim-200 text-dim-700 hover:bg-dim-50"
+                            registered ? "bg-brand-700 hover:bg-brand-800 text-white" : "border border-dim-200 text-dim-700 hover:bg-dim-50"
                           }`}
                         >
                           Concluir
@@ -291,7 +294,7 @@ function QueueSection({ appts, noteByAppt, conclude, loading, error, meId, isAdm
                   {live && completingId === a.id && (
                     <div className="mt-3 p-4 bg-emerald-50 border border-emerald-200 rounded-[14px] flex flex-col gap-3">
                       <p className="text-[12px] font-semibold text-emerald-800">Confirmar duração da consulta</p>
-                      {!finalNote && (
+                      {!registered && (
                         <p className="text-[11px] text-amber-700 -mt-1.5">Esta consulta ainda não tem nota clínica finalizada.</p>
                       )}
                       <p className="text-[11px] text-dim-500 -mt-1.5">Gera automaticamente um rascunho de fatura com o valor calculado a partir da duração confirmada.</p>

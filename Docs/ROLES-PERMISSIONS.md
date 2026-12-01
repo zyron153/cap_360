@@ -69,6 +69,7 @@
 | Update appointment status | cancel own | ✅ | start (`in_progress`) / complete — **not check-in** | 🔒 | 🔒 | ✅ |
 | Check a patient in (`checked_in`) | 🔒 | ✅ | 🔒 (403) | 🔒 (403) | 🔒 | ✅ |
 | Start a consultation (`in_progress`, "Em curso") | 🔒 | 🔒 (403) | ✅ | 🔒 (403) | 🔒 | ✅ |
+| Conclude a consultation (`completed`) | 🔒 | only with a finalized note | only with a finalized note | only with a finalized note | 🔒 | ✅ (note not required) |
 | Drag-and-drop reschedule | 🔒 | ✅ | own schedule | 🔒 | 🔒 | ✅ |
 | View full calendar | 🔒 | ✅ | own view | 🔒 | 🔒 | ✅ |
 | Manage waitlist | 🔒 | ✅ | 🔒 | 🔒 | 🔒 | ✅ |
