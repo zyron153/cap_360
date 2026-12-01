@@ -10,6 +10,7 @@ export const SYNONYMS: [string, string][] = [
   ["stress", "estresse"],
   ["depressao", "depressivo"],
   ["autismo", "autista"],
+  ["espetro", "espectro"],
 ];
 
 export const ACRONYMS: Record<string, string> = {
@@ -22,14 +23,25 @@ export function normalize(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-/** One entry per typed word: the word plus its other-wording forms. Empty = nothing worth searching. */
+/** "perturbação" is feminine and "transtorno" masculine, so what follows differs ("depressiva" / "depressivo"): a word
+ * of 6+ letters ending in a(s) or o(s) also tries the other ending. The whole word, not its stem: "insoni" would match
+ * inside "parkinsonismo". */
+function otherGender(token: string): string | undefined {
+  if (token.length < 6 || !/[ao]s?$/.test(token)) return undefined;
+  return token.replace(/([ao])(s?)$/, (_, vowel: string, plural: string) => (vowel === "a" ? "o" : "a") + plural);
+}
+
+/** One entry per typed word: the word plus its other forms. Empty = nothing worth searching. */
 export function searchTerms(q: string): string[][] {
   // LIKE wildcards out: "%%" must not match the whole classification.
   return normalize(q.replace(/[%_\\]/g, " "))
     .split(" ")
-    .filter(Boolean)
+    // A lone "-" or "(" would match half the classification.
+    .filter((token) => /[\p{L}\p{N}]/u.test(token))
     .map((token) => {
       const variants = new Set([token]);
+      const swapped = otherGender(token);
+      if (swapped) variants.add(swapped);
       for (const [a, b] of SYNONYMS) {
         for (const [from, to] of [[a, b], [b, a]]) {
           if (token === from || (token.length >= 5 && from.startsWith(token))) variants.add(to);

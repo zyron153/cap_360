@@ -31,7 +31,7 @@ const repo = {
   findPatientNames: jest.fn(),
 };
 
-const icd = { findByCodes: jest.fn() };
+const icd = { enabled: true, findByCodes: jest.fn() };
 
 const ADMIN = { sub: "admin-1", email: "a@cap.cv", roles: ["admin"] };
 const DR_SILVA = { sub: "dr-silva", email: "silva@cap.cv", roles: ["doctor"] };
@@ -935,6 +935,22 @@ describe("ClinicalRecordsService", () => {
       icd.findByCodes.mockResolvedValue([]);
       await service.updateNote("note-1", { diagnoses: IN } as never, DR_SILVA);
       expect(repo.updateNote.mock.calls[0][1].diagnoses).toEqual([{ ...stored, certainty: "confirmed" }]);
+    });
+
+    it("records no new code while the release gate is off, but keeps saving the ones already there", async () => {
+      icd.enabled = false;
+      try {
+        await expect(service.createNote("p1", { ...FULL, diagnoses: IN } as never, DR_SILVA)).rejects.toThrow("CID-11 não está ativo");
+        expect(repo.createNote).not.toHaveBeenCalled();
+
+        const stored = { code: "6B00", title: "T", uri: "u", release: "2026-01", role: "principal", certainty: "provisional" };
+        repo.findNoteById.mockResolvedValue({ ...note({ finalizedAt: null }), diagnoses: [stored] });
+        repo.updateNote.mockResolvedValue(note());
+        await service.updateNote("note-1", { diagnoses: IN } as never, DR_SILVA);
+        expect(repo.updateNote.mock.calls[0][1].diagnoses).toEqual([{ ...stored, certainty: "confirmed" }]);
+      } finally {
+        icd.enabled = true;
+      }
     });
 
     it("does not touch diagnoses when the update omits them", async () => {

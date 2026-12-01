@@ -709,6 +709,10 @@ Message bodies are AES-256-GCM encrypted at rest. Socket.io namespace `/whatsapp
 
 ## 12c. CID-11 search & note diagnoses
 
+### GET `/icd/status` — roles: admin, doctor
+`{ enabled }` — the release gate. Off in a production build unless `CID11_ENABLED=true`. While off, `GET /icd` is a 404
+and a note write that adds a new code is a 400 (codes already on the note still save).
+
 ### GET `/icd?q=&all=` — roles: admin, doctor
 `q` 2–80 characters (name, code or acronym); `all=true` searches every chapter, otherwise text matches are limited to
 chapter 06. Returns at most 20 `{ code, title, chapter, uri, release }`.

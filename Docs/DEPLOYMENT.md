@@ -59,11 +59,13 @@ already runs it. Production ships the **`prod`** branch: release with `git push 
 allows deployments from `prod`, and its required reviewer approves every run. `prod` is not in `ci.yml`'s own
 `push` list because `deploy-production.yml` already runs it.
 
-> **Release gate (2026-12-01): do not release the CID-11 diagnosis feature to `prod`** until authorised European
-> Portuguese titles are loaded. Notes copy the title when a diagnosis is recorded, so an early release would leave
-> Brazilian titles in patient records permanently. Because `prod` is fast-forwarded from `master`, merging the feature
-> to `master` blocks any later `master:prod` release until the gate is cleared or lifted. See
-> `superpowers/specs/2026-12-01-cid11-diagnosis-design.md` §2.1.
+> **CID-11 release gate (2026-12-01).** Diagnosis coding is **off in every production build** (staging and prod run
+> `NODE_ENV=production`) unless that stack's `.env` has `CID11_ENABLED=true`. Set it on **staging** to try the feature.
+> **Leave it unset on prod** until authorised European Portuguese titles are loaded: a note copies the title it is
+> recorded with, so Brazilian titles would stay in patient records permanently. The migrations ship either way
+> (reference data and an empty column). Off means no picker, no search and no new codes. Lifting the gate is the
+> product owner's call (`superpowers/specs/2026-12-01-cid11-diagnosis-design.md` §2.1). Restart the API after
+> changing it (`docker compose … up -d api`).
 
 **Branch protection → required status checks:** `Lint & Typecheck`, `Unit Tests`, `Dependency
 audit`, `Docker build check`.

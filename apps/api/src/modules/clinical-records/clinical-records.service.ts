@@ -83,6 +83,9 @@ export class ClinicalRecordsService {
   private async resolveDiagnoses(input: DiagnosisInput[], stored: DiagnosisEntry[]): Promise<DiagnosisEntry[]> {
     const kept = new Map(stored.map((d) => [d.code, d]));
     const fresh = input.filter((d) => !kept.has(d.code)).map((d) => d.code);
+    // Release gate: nothing new is recorded while it is off. Codes already on the note still save, so a draft written
+    // before it was switched off never becomes unsaveable.
+    if (fresh.length && !this.icd.enabled) throw new BadRequestException("O diagnóstico CID-11 não está ativo neste ambiente");
     const found = new Map((fresh.length ? await this.icd.findByCodes(fresh) : []).map((c) => [c.code, c]));
     return input.map(({ code, role, certainty }) => {
       const source = kept.get(code) ?? found.get(code);

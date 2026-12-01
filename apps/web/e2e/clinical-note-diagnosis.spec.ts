@@ -156,6 +156,42 @@ test("Enter and Ctrl+Enter in the search box never save the note", async ({ page
   expect((await noteById(request, draft.id)).finalizedAt).toBeNull();
 });
 
+// The list lags the typing by the debounce: Enter must never pick from the previous query's results.
+test("Enter right after typing more never picks a result of the earlier query", async ({ page }) => {
+  await page.goto(`/records/note?patientId=${patientId}`);
+  await search(page).fill("6B0");
+  await expect(page.getByRole("option", { name: /^6B00 / })).toBeVisible();
+  await search(page).press("1"); // now "6B01"; the list on screen is still the one for "6B0"
+  await search(page).press("Enter");
+  await expect(page.getByRole("option", { name: /^6B01 / })).toBeVisible();
+  await expect(remove(page, "6B00")).toHaveCount(0);
+});
+
+test("a code removed while the first save is still in flight is not left on the server", async ({ page, request }) => {
+  await page.route("**/api/patients/*/clinical-notes", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await new Promise((r) => setTimeout(r, 4000));
+    await route.fallback();
+  });
+  await page.goto(`/records/note?patientId=${patientId}`);
+  await page.getByRole("spinbutton", { name: /Duração/ }).fill("45");
+  const posted = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/clinical-notes"));
+  const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/clinical-notes"));
+  await add(page, "ansiedade generalizada", "6B00");
+  await sent;
+  await remove(page, "6B00").click();
+  const id = ((await (await posted).json()) as Note).id;
+  await expect.poll(async () => (await noteById(request, id)).diagnoses).toEqual([]);
+});
+
+test("with the release gate off there is no picker", async ({ page }) => {
+  await page.route("**/api/icd/status", (route) => route.fulfill({ json: { enabled: false } }));
+  await page.goto(`/records/note?patientId=${patientId}`);
+  await expect(page.getByRole("textbox", { name: "Avaliação", exact: true })).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(search(page)).toHaveCount(0);
+});
+
 test("two tabs that change the diagnoses differently are asked to choose", async ({ page, context, request }) => {
   const draft = await createNote(request, { draft: true });
   const second = await context.newPage();

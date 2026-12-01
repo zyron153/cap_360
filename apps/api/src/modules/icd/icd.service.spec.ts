@@ -15,6 +15,10 @@ const ROWS = [
   row("6A02", "Transtorno do espectro autista", "06"),
   row("6A60.3", "Transtorno bipolar tipo I, episódio atual depressivo leve", "06"),
   row("6A70", "Transtorno depressivo, episódio único", "06"),
+  row("6A23", "Transtorno psicótico agudo e transitório", "06"),
+  row("6A72", "Transtorno distímico", "06"),
+  row("6B20", "Transtorno obsessivo-compulsivo", "06"),
+  row("6B60.85", "Transtorno de sintoma neurológico dissociativo, com parkinsonismo", "06"),
 ];
 
 type Row = (typeof ROWS)[number];
@@ -68,7 +72,7 @@ describe("IcdService.search", () => {
 
   it("puts residual categories last", async () => {
     const found = await codes("transtorno");
-    expect(found).toHaveLength(6);
+    expect(found).toHaveLength(10);
     expect(found.at(-1)).toBe("6A0Y");
   });
 
@@ -89,6 +93,28 @@ describe("IcdService.search", () => {
 
   it("returns only what the screen needs", async () => {
     expect(Object.keys((await service.search("PHDA", false))[0]).sort()).toEqual(["chapter", "code", "release", "title", "uri"]);
+  });
+
+  // "perturbação" is feminine, "transtorno" masculine: the adjective after it differs too.
+  it("finds feminine European wording against masculine titles", async () => {
+    expect(await codes("perturbação depressiva")).toContain("6A70");
+    expect(await codes("perturbação psicótica")).toEqual(["6A23"]);
+    expect(await codes("perturbação distímica")).toEqual(["6A72"]);
+    expect(await codes("perturbação obsessivo-compulsiva")).toEqual(["6B20"]);
+  });
+
+  // Cutting the ending (instead of swapping it) matched "insoni" inside "parkinsonismo".
+  it("does not match inside an unrelated word", async () => {
+    expect(await codes("insónia")).toEqual([]);
+  });
+
+  it("accepts the espetro spelling", async () => {
+    expect(await codes("perturbação do espetro do autismo")).toEqual(["6A02"]);
+  });
+
+  it("returns nothing for spaced symbols either", async () => {
+    for (const q of ["- -", ". .", "( )", "' '"]) expect(await codes(q)).toEqual([]);
+    expect(prisma.icdCode.findMany).not.toHaveBeenCalled();
   });
 
   it("returns nothing for symbols only", async () => {

@@ -34,7 +34,11 @@ export function DiagnosisPicker({ value, onChange, previous, disabled }: {
     enabled: showList,
     staleTime: Infinity, // a pinned release: the same query always has the same answer
   });
-  const options = showList ? (search.data ?? []).filter((r) => !value.some((d) => d.code === r.code)) : [];
+  // The results lag the typing by the debounce. Never show (or let Enter pick from) the previous query's list: that
+  // records a code the clinician didn't choose.
+  const current = q.trim() === dq;
+  const results = current ? search.data : undefined;
+  const options = showList ? (results ?? []).filter((r) => !value.some((d) => d.code === r.code)) : [];
   const missing = previous.filter((p) => !value.some((d) => d.code === p.code));
 
   function pick(r: IcdSearchResult) {
@@ -103,9 +107,9 @@ export function DiagnosisPicker({ value, onChange, previous, disabled }: {
           {/* In the flow, not floating: the editor card clips, and the sticky save bar would cover a dropdown. */}
           {showList && (
             <div className="rounded-[12px] border border-dim-200 bg-white overflow-hidden">
-              {search.isError ? (
+              {current && search.isError ? (
                 <p role="alert" className="text-[12px] text-red-600 text-center py-3 px-3">Não foi possível pesquisar.</p>
-              ) : !search.data ? (
+              ) : !results ? (
                 <p role="status" className="text-[12px] text-dim-400 text-center py-3">A pesquisar…</p>
               ) : options.length === 0 ? (
                 <div role="status" className="text-[12px] text-dim-500 text-center py-3 px-3">

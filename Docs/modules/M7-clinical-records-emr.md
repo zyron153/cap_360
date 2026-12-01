@@ -116,10 +116,11 @@ CID-11" is ticked (a typed code or a known acronym is found anywhere). WHO's fil
 search terms (European wording, a few nouns and acronyms) live in `apps/api/src/modules/icd/icd-search.ts` — add what
 clinicians actually type there. They are applied to the query, never to WHO's titles.
 
-**Not in production yet.** WHO's Portuguese is Brazilian and the clinic requires European Portuguese; the licence
-(CC BY-ND 3.0 IGO) does not allow translating without a written agreement with WHO. Production waits for authorised
-pt-PT titles (`../superpowers/specs/2026-12-01-cid11-diagnosis-design.md` §2.1). Declaration PDF and statistics are
-later phases of that design.
+**Release gate.** WHO's Portuguese is Brazilian and the clinic requires European Portuguese; the licence
+(CC BY-ND 3.0 IGO) does not allow translating without a written agreement with WHO. So the feature is off in
+production builds unless `CID11_ENABLED=true` (on elsewhere unless `false`): no picker, `GET /icd` answers 404 and a
+note refuses a new code, while codes already on a note still save ([DEPLOYMENT.md](../DEPLOYMENT.md) §0.1,
+`../superpowers/specs/2026-12-01-cid11-diagnosis-design.md` §2.1). Declaration PDF and statistics are later phases.
 
 ### 2.2 Risk Flagging
 
@@ -305,7 +306,8 @@ All under `apps/api/src/modules/clinical-records/`, gated `@Roles("admin", "doct
 `apps/api/src/modules/icd/`, same roles):
 
 ```
-GET    /icd?q=&all=                             — CID-11 search, max 20; q 2–80 chars; all=true searches every
+GET    /icd/status                              — { enabled }: the release gate (§2.1)
+GET    /icd?q=&all=                             — CID-11 search (404 while gated off), max 20; q 2–80 chars; all=true searches every
                                                           chapter (§2.1)
 POST   /patients/:patientId/clinical-notes      — { …, draft?: true } saves an incomplete draft; with an
                                                           appointmentId, a repeat POST is a 409 NOTE_CHANGED carrying the
@@ -376,4 +378,4 @@ used to reach the database and 500).
 
 *Module M7 · v2.5 · updated 2026-10-14 — doctor-workflow UX: form-first editor on small screens, sticky save/progress bar, Hoje/Semana agenda with statuses, reception-only check-in + doctor-only "Em curso" (Iniciar consulta), note link in the agenda drawer; v2.4 · updated 2026-10-04 — one note per appointment per clinician, paged history, editable quick phrases (Parametrizações), covering-doctor queue scope; v2.3 (2026-10-03) — note editor with server-side autosaved drafts, day queue + filtered history, auto-linking notes to the appointment*
 
-*v2.6 · 2026-12-01 — coded CID-11 diagnoses on notes (not in production, see §2.1).*
+*v2.6 · 2026-12-01 — coded CID-11 diagnoses on notes (off in production until switched on, see §2.1).*

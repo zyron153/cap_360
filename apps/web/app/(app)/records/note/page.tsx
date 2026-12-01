@@ -221,6 +221,14 @@ function NoteEditor() {
   });
   const history = useMemo(() => historyQ.data ?? [], [historyQ.data]);
   const phrases = usePhrases(canView);
+  // The CID-11 release gate: off in a production build until switched on. Until it answers "on", nothing can be recorded.
+  const icdQ = useQuery({
+    queryKey: ["icd", "status"],
+    queryFn: () => fetchJson<{ enabled: boolean }>("/api/icd/status"),
+    enabled: canView,
+    staleTime: Infinity,
+  });
+  const icdOn = icdQ.data?.enabled === true;
 
   const settled = (q: { isSuccess: boolean; isError: boolean }, needed: boolean) => !needed || q.isSuccess || q.isError;
   const ready =
@@ -362,10 +370,12 @@ function NoteEditor() {
   // Autosave once typing pauses — only for drafts, and an empty form never creates a note (opening the page must not
   // leave an empty draft behind). Emptying a draft that already exists is saved like any other change.
   useEffect(() => {
-    if (!form || isFinal || readOnly || conflict || noteGone || discarding || !dirty || (!hasContent(form) && !noteIdRef.current)) return;
+    // meta (state), not noteIdRef: the effect must run again when the first save lands, or a code removed while that save
+    // was in flight stays on the server.
+    if (!form || isFinal || readOnly || conflict || noteGone || discarding || !dirty || (!hasContent(form) && !meta?.id)) return;
     const t = setTimeout(() => { if (!finalizingRef.current && !discardingRef.current) void saveDraft(form); }, 1500);
     return () => clearTimeout(t);
-  }, [form, isFinal, readOnly, conflict, noteGone, discarding, dirty, saveDraft]);
+  }, [form, isFinal, readOnly, conflict, noteGone, discarding, dirty, meta?.id, saveDraft]);
 
   // The draft was discarded elsewhere and the doctor wants the text kept: start a new draft from it (an appointment's
   // note slot was freed by the discard, so the create is accepted).
@@ -783,10 +793,10 @@ function NoteEditor() {
                   />
                   {!readOnly && <PhraseToolbar label={`Frases rápidas — ${label}`} chips={chips} onPick={(text) => addSnippet(key, text)} />}
                 </div>
-                {key === "assessment" && (!readOnly || form.diagnoses.length > 0) && (
+                {key === "assessment" && ((icdOn && !readOnly) || form.diagnoses.length > 0) && (
                   <DiagnosisPicker
                     value={form.diagnoses} onChange={(next) => setField("diagnoses", next)}
-                    previous={lastFinal?.diagnoses ?? []} disabled={readOnly}
+                    previous={lastFinal?.diagnoses ?? []} disabled={readOnly || !icdOn}
                   />
                 )}
                 </Fragment>

@@ -689,8 +689,9 @@ people get push access).
 ## Immediate Next Steps
 
 - [~] **CID-11 diagnosis** (design: `superpowers/specs/2026-12-01-cid11-diagnosis-design.md`). Phase 1 (search, note
-  editor, history) is on `master`. **Release gate: not to `prod`** until authorised European Portuguese titles are
-  loaded ([DEPLOYMENT.md](DEPLOYMENT.md) §0.1).
+  editor, history) is on `master`, **off in production builds** until `CID11_ENABLED=true`
+  ([DEPLOYMENT.md](DEPLOYMENT.md) §0.1): set it on staging to try it, not on prod before authorised pt-PT titles.
+  - [ ] Set `CID11_ENABLED=true` in the staging stack's `.env`
   - [ ] Send the WHO translation request (`superpowers/specs/2026-12-01-who-translation-request.md`)
   - [ ] A clinician reviews the search terms in `apps/api/src/modules/icd/icd-search.ts`
   - [ ] Phase 2: declaration PDF (needs `Staff.professionalNumber`; clinician reads the wording first)

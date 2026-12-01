@@ -6,9 +6,21 @@ import { acronymCode, codePrefix, rankResults, searchTerms } from "./icd-search"
 
 const MAX_RESULTS = 20;
 
+/** The release gate (design §2.1): WHO's Portuguese titles are Brazilian and a note copies the title it is recorded
+ * with, so a production build records nothing until CID11_ENABLED=true. Elsewhere it is on unless switched off. */
+export function icdEnabled(env: NodeJS.ProcessEnv): boolean {
+  return env.CID11_ENABLED === undefined || env.CID11_ENABLED === ""
+    ? env.NODE_ENV !== "production"
+    : env.CID11_ENABLED === "true";
+}
+
 @Injectable()
 export class IcdService {
   constructor(private readonly prisma: PrismaService) {}
+
+  get enabled(): boolean {
+    return icdEnabled(process.env);
+  }
 
   /** Text is searched in chapter 06 unless `all`; a typed code or a known acronym is found wherever it is. */
   async search(q: string, all: boolean): Promise<IcdSearchResult[]> {
