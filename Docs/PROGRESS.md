@@ -9,6 +9,10 @@
   Pesquisa CID-11 (2026-01) no editor da nota, vários diagnósticos (principal/secundário, provisório/confirmado),
   cifrados na nota, visíveis no histórico. **Desligado em staging e produção** até `CID11_ENABLED=true`; em produção só
   com títulos em português europeu autorizados pela OMS (pedido redigido, não enviado). Corrigido de caminho: um `PATCH` sem `riskLevel` repunha o risco em "none".
+  **Verificação:** unitários da API 851/852 (um teste HTTP do e-Fatura falha sob carga e passa sozinho); specs de
+  integração de acesso a notas 38/38 (antes das correções da revisão); e2e do diagnóstico 9/10. **Por verificar:** a
+  suite e2e completa, o teste de dois separadores, e as migrações numa base vazia (o Docker parou; o CI cobre as
+  migrações).
   Por fazer: declaração em PDF e estatísticas (fases 2 e 3). Detalhe em
   [M7](modules/M7-clinical-records-emr.md) §2.1.
 
