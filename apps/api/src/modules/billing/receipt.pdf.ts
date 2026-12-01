@@ -73,20 +73,21 @@ export function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
     const tY = 198;
     doc.fontSize(8).fillColor(DIM).font("Helvetica-Bold")
       .text("DESCRIÇÃO", 50, tY)
-      .text("QTD", 360, tY, { width: 40, align: "right" })
-      .text("PREÇO UNIT.", 408, tY, { width: 80, align: "right" })
-      .text("TOTAL", 495, tY, { width: 50, align: "right" });
+      .text("QTD", 325, tY, { width: 30, align: "right" })
+      .text("PREÇO UNIT.", 365, tY, { width: 85, align: "right" })
+      .text("TOTAL", 455, tY, { width: 90, align: "right" });
 
     doc.moveTo(50, tY + 14).lineTo(545, tY + 14).strokeColor("#E5E7EB").lineWidth(0.5).stroke();
 
     let rY = tY + 24;
     for (const item of data.items) {
       doc.fontSize(10).fillColor(DARK).font("Helvetica")
-        .text(item.description, 50, rY, { width: 295 })
-        .text(String(item.quantity), 360, rY, { width: 40, align: "right" })
-        .text(formatCVE(item.unitPrice), 408, rY, { width: 80, align: "right" })
-        .text(formatCVE(item.total), 495, rY, { width: 50, align: "right" });
-      rY += 24;
+        .text(item.description, 50, rY, { width: 265 })
+        .text(String(item.quantity), 325, rY, { width: 30, align: "right" })
+        .text(formatCVE(item.unitPrice), 365, rY, { width: 85, align: "right" })
+        .text(formatCVE(item.total), 455, rY, { width: 90, align: "right" });
+      // Long descriptions wrap — grow the row so the next one doesn't print over it.
+      rY += Math.max(24, doc.heightOfString(item.description, { width: 265 }) + 10);
     }
 
     doc.moveTo(50, rY + 4).lineTo(545, rY + 4).strokeColor("#E5E7EB").lineWidth(0.5).stroke();
@@ -94,13 +95,13 @@ export function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
     // ── Totals ──────────────────────────────────────────────────────────────
     rY += 18;
     doc.fontSize(10).fillColor(DIM).font("Helvetica")
-      .text("Subtotal", 350, rY, { width: 145, align: "right" })
-      .fillColor(DARK).text(formatCVE(data.subtotal), 50, rY, { width: W, align: "right" });
+      .text("Subtotal", 250, rY, { width: 140, align: "right" })
+      .fillColor(DARK).text(formatCVE(data.subtotal), 400, rY, { width: 145, align: "right" });
 
     rY += 20;
     doc.font("Helvetica-Bold").fillColor(BRAND)
-      .text("TOTAL", 350, rY, { width: 145, align: "right" });
-    doc.fontSize(12).fillColor(DARK).text(formatCVE(data.total), 50, rY, { width: W, align: "right" });
+      .text("TOTAL", 250, rY, { width: 140, align: "right" });
+    doc.fontSize(12).fillColor(DARK).text(formatCVE(data.total), 400, rY, { width: 145, align: "right" });
 
     if (data.amountPaid > 0) {
       rY += 22;
