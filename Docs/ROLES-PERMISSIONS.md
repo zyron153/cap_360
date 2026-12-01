@@ -94,6 +94,7 @@
 |---|---|---|---|---|---|---|
 | View clinical notes | 🔒 | 🔒 | own notes + others' *finalized* ones while the patient is in treatment today and someone else checked them in (read-only) | 🔒 | 🔒 | read + edit all |
 | Create session note (4 sections + risk) | 🔒 | 🔒 | ✅ (autosaved draft → finalize) | 🔒 | 🔒 | ✅ |
+| Search CID-11 (`GET /icd`) and record diagnoses on a note | 🔒 | 🔒 | ✅ (on notes they can edit; read with the note) | 🔒 | 🔒 | ✅ |
 | Lock note | 🔒 | 🔒 | ✅ auto 24h after finalization | 🔒 | 🔒 | edits any time |
 | Discard a draft (`DELETE /clinical-notes/:id`) | 🔒 | 🔒 | ✅ own drafts only | 🔒 | 🔒 | ✅ any draft |
 | Delete a finalized note, or a draft a prescription/referral refers to | 🔒 | 🔒 | 🔒 never (409) | 🔒 | 🔒 | 🔒 never (409) |

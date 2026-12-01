@@ -2,12 +2,16 @@ import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { EncryptionService } from "../../common/services/encryption.service";
 import { Prisma } from "@cap/database";
-import type { ClinicalAccessLogQuery, ClinicalListQuery, ClinicalNoteListQuery } from "@cap/types";
+import type { ClinicalAccessLogQuery, ClinicalListQuery, ClinicalNoteListQuery, DiagnosisEntry } from "@cap/types";
 import { cvDayStart, cvDayEnd, cvParts } from "../../common/cabo-verde-time";
 import { CROSS_AUTHOR_READ_BASIS } from "./clinical-records.constants";
 
 /** Why a draft could not be deleted (or that it was) — the service turns each into the right HTTP answer. */
 export type DraftDeleteResult = "deleted" | "not_found" | "finalized" | "linked";
+
+/** A note write as the service builds it: `diagnoses` is the list itself, encrypted here into the column. Omitted
+ * leaves the stored list alone; [] clears it. */
+export type NoteWrite<T> = Omit<T, "diagnoses"> & { diagnoses?: DiagnosisEntry[] };
 
 /** skip/take for a 1-based page. Callers (the controller's pipe) always pass validated numbers; the defaults are for
  * in-process callers. */
@@ -29,9 +33,11 @@ type NoteTextFields = {
   assessment: string;
   plan: string;
   riskNotes: string | null;
+  diagnoses?: string | null;
 };
 type PartialNoteTextFields = Partial<Pick<NoteTextFields, "presentingConcerns" | "observations" | "assessment" | "plan">> & {
   riskNotes?: string | null;
+  diagnoses?: DiagnosisEntry[];
 };
 type ItemTextFields = { drugName: string; dosage: string; frequency: string; instructions: string | null };
 
@@ -47,9 +53,12 @@ export class ClinicalRecordsRepository {
   // encrypted on every write, decrypted on every read — no blind index needed here since nothing
   // does an exact-match lookup on clinical text (unlike nif's uniqueness check).
 
-  private encryptNoteFields<T extends PartialNoteTextFields>(data: T): T {
+  private encryptNoteFields<T extends PartialNoteTextFields>(data: T) {
+    const { diagnoses, ...rest } = data;
     return {
-      ...data,
+      ...rest,
+      // One encrypted JSON column, so a database copy doesn't show who has which diagnosis.
+      ...(diagnoses !== undefined && { diagnoses: diagnoses.length ? this.encryption.encrypt(JSON.stringify(diagnoses)) : null }),
       ...(data.presentingConcerns !== undefined && { presentingConcerns: this.encryption.encrypt(data.presentingConcerns) }),
       ...(data.observations !== undefined && { observations: this.encryption.encrypt(data.observations) }),
       ...(data.assessment !== undefined && { assessment: this.encryption.encrypt(data.assessment) }),
@@ -58,7 +67,7 @@ export class ClinicalRecordsRepository {
     };
   }
 
-  private decryptNote<T extends NoteTextFields>(note: T): T {
+  private decryptNote<T extends NoteTextFields>(note: T): Omit<T, "diagnoses"> & { diagnoses: DiagnosisEntry[] } {
     return {
       ...note,
       presentingConcerns: this.encryption.decrypt(note.presentingConcerns),
@@ -66,10 +75,11 @@ export class ClinicalRecordsRepository {
       assessment: this.encryption.decrypt(note.assessment),
       plan: this.encryption.decrypt(note.plan),
       riskNotes: note.riskNotes ? this.encryption.decrypt(note.riskNotes) : note.riskNotes,
+      diagnoses: note.diagnoses ? (JSON.parse(this.encryption.decrypt(note.diagnoses)) as DiagnosisEntry[]) : [],
     };
   }
 
-  private decryptNotes<T extends NoteTextFields>(notes: T[]): T[] {
+  private decryptNotes<T extends NoteTextFields>(notes: T[]) {
     return notes.map((n) => this.decryptNote(n));
   }
 
@@ -93,9 +103,9 @@ export class ClinicalRecordsRepository {
 
   // ─── Clinical Notes ────────────────────────────────────────────────────────
 
-  async createNote(data: Prisma.ClinicalNoteCreateInput) {
+  async createNote(data: NoteWrite<Prisma.ClinicalNoteCreateInput>) {
     const note = await this.prisma.clinicalNote.create({
-      data: this.encryptNoteFields(data as PartialNoteTextFields) as Prisma.ClinicalNoteCreateInput,
+      data: this.encryptNoteFields(data as unknown as PartialNoteTextFields) as unknown as Prisma.ClinicalNoteCreateInput,
       include: NOTE_SELECT,
     });
     return this.decryptNote(note);
@@ -210,8 +220,8 @@ export class ClinicalRecordsRepository {
   /** With `expectedUpdatedAt` this is a compare-and-set: it writes only if the row still has that
    * `updatedAt` (nobody saved in between) and returns null otherwise — the check and the write are
    * one statement, so two simultaneous saves can't both pass. */
-  async updateNote(id: string, data: Prisma.ClinicalNoteUpdateInput, expectedUpdatedAt?: Date) {
-    const encrypted = this.encryptNoteFields(data as PartialNoteTextFields) as Prisma.ClinicalNoteUpdateInput;
+  async updateNote(id: string, data: NoteWrite<Prisma.ClinicalNoteUpdateInput>, expectedUpdatedAt?: Date) {
+    const encrypted = this.encryptNoteFields(data as unknown as PartialNoteTextFields) as unknown as Prisma.ClinicalNoteUpdateInput;
     if (expectedUpdatedAt) {
       const { count } = await this.prisma.clinicalNote.updateMany({
         where: { id, updatedAt: expectedUpdatedAt },

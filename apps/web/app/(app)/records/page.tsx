@@ -15,7 +15,7 @@ import { usePermissions } from "../hooks/use-permissions";
 import { FailedInvoicesBanner, useConcludeAppointment } from "./_use-conclude";
 import { AccessLogTab } from "./_access-log";
 import {
-  NoteStateBadges, RISK_META, RiskBadge, fetchJson, isDraft, notePreview, sendJson, sessionTypeLabel, type NoteWithPatient,
+  DiagnosisChips, NoteStateBadges, RISK_META, RiskBadge, fetchJson, isDraft, notePreview, sendJson, sessionTypeLabel, type NoteWithPatient,
 } from "./_note-shared";
 
 type QueueAppointment = {
@@ -462,6 +462,7 @@ function HistoryTab({ enabled, isAdmin }: { enabled: boolean; isAdmin: boolean }
                       {sessionTypeLabel(n.sessionType)} · {format(new Date(n.finalizedAt ?? n.createdAt), "d MMM yyyy, HH:mm", { locale: pt })}
                     </p>
                     {preview && <p className="text-[12px] text-dim-500 mt-1 truncate">{preview}</p>}
+                    {!!n.diagnoses?.length && <p className="mt-1"><DiagnosisChips diagnoses={n.diagnoses} /></p>}
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5 shrink-0">

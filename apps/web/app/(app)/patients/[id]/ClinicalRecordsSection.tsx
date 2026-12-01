@@ -11,7 +11,7 @@ import { useMessage } from "@/components/ui/message-handler";
 import { TabList, TabPanel } from "@/components/ui/tabs";
 import { usePermissions } from "../../hooks/use-permissions";
 import {
-  NoteSections, NoteStateBadges, RiskBadge, isDraft, isLocked, notePreview, sessionTypeLabel,
+  DiagnosisChips, NoteSections, NoteStateBadges, RiskBadge, isDraft, isLocked, notePreview, sessionTypeLabel,
 } from "../../records/_note-shared";
 import { DiscardDraftModal, DiscardError, deleteDraft } from "../../records/_discard-draft";
 import { LoadMore, usePagedList } from "./_clinical-forms";
@@ -160,6 +160,7 @@ function NoteRow({ note: n, patientId, isAdmin, meId, onDiscard, onPrescribe, on
           </p>
           <p className="text-[11px] text-dim-500 mt-0.5">{n.author?.fullName ?? "—"} · {format(new Date(n.finalizedAt ?? n.createdAt), "d MMM yyyy, HH:mm", { locale: pt })}</p>
           {preview && <p className="text-[12px] text-dim-500 mt-1 truncate group-open:hidden">{preview}</p>}
+          {!!n.diagnoses?.length && <p className="mt-1"><DiagnosisChips diagnoses={n.diagnoses} /></p>}
         </div>
         <RiskBadge level={n.riskLevel} />
       </summary>
