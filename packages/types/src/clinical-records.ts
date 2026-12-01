@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DiagnosisListSchema, type DiagnosisEntry } from "./diagnosis";
 
 export const RiskLevelSchema = z.enum(["none", "low", "moderate", "high"]);
 export type RiskLevel = z.infer<typeof RiskLevelSchema>;
@@ -15,6 +16,8 @@ const ClinicalNoteFieldsSchema = z.object({
   // No default here: Zod 4 keeps it through .partial(), so an update without riskLevel would reset it.
   riskLevel: RiskLevelSchema,
   riskNotes: z.string().max(1000).optional(),
+  /** CID-11. Optional with no default: an update without it leaves the stored list alone; [] clears it. */
+  diagnoses: DiagnosisListSchema.optional(),
 });
 
 /** What a note needs before it can be finalized (drafts skip this). Shared by the create schema,
@@ -120,6 +123,7 @@ export interface ClinicalNoteEntry {
   plan: string;
   riskLevel: RiskLevel;
   riskNotes: string | null;
+  diagnoses: DiagnosisEntry[];
   /** null = still a draft. */
   finalizedAt: string | null;
   createdAt: string;
