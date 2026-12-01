@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,6 +20,7 @@ import { PhraseToolbar } from "../_editor-controls";
 import { formFromNote, type NoteForm } from "../_note-merge";
 import { ConflictResolver, MergeNoticeBanner, type MergeNotice, type NoteConflict } from "../_conflict-panel";
 import { DiscardDraftModal, DiscardError, deleteDraft } from "../_discard-draft";
+import { DiagnosisPicker } from "../_diagnosis-picker";
 
 const CARD = "bg-white rounded-[16px] border border-dim-200 shadow-[0_1px_4px_rgba(0,0,0,.08),0_0_0_1px_rgba(0,0,0,.03)]";
 const inputCls = "w-full border border-dim-200 rounded-[10px] px-3.5 py-2.5 text-[13px] text-dim-900 bg-white focus:outline-none focus:border-brand-500 focus:shadow-[0_0_0_3px_rgba(19,163,163,.12)] transition-all shadow-[0_1px_2px_rgba(0,0,0,.05)] hover:border-dim-300 font-sans disabled:bg-dim-50 disabled:text-dim-600";
@@ -85,7 +86,8 @@ type ApptDetail = {
 
 const LEAVE_PROMPT = "Há texto por guardar que o servidor ainda não tem. Sair mesmo assim?";
 
-const hasContent = (f: NoteForm) => !![f.presentingConcerns, f.observations, f.assessment, f.plan, f.riskNotes].some((t) => t.trim());
+const hasContent = (f: NoteForm) =>
+  f.diagnoses.length > 0 || [f.presentingConcerns, f.observations, f.assessment, f.plan, f.riskNotes].some((t) => t.trim());
 
 type NoteMeta = { id: string; finalizedAt: string | null; updatedAt: string; authorStaffId: string; authorName?: string };
 const metaOf = (n: ClinicalNoteEntry): NoteMeta => ({
@@ -110,6 +112,7 @@ function defaultsFor(appt: ApptDetail | undefined, history: ClinicalNoteEntry[],
     durationMinutes: appt?.durationMinutes ?? 50,
     presentingConcerns: "", observations: "", assessment: "", plan: "",
     riskLevel: "none", riskNotes: "",
+    diagnoses: [],
   };
 }
 
@@ -127,6 +130,8 @@ const toPayload = (f: NoteForm, draft: boolean) => ({
   plan: f.plan,
   riskLevel: f.riskLevel,
   riskNotes: f.riskLevel === "none" ? "" : f.riskNotes,
+  // Always sent, [] included: that is how removing the last one is saved. The server fills in title and URI.
+  diagnoses: f.diagnoses.map(({ code, role, certainty }) => ({ code, role, certainty })),
   draft,
 });
 
@@ -354,10 +359,10 @@ function NoteEditor() {
     [persist],
   );
 
-  // Autosave once typing pauses — only for drafts, and never for a form that is still untouched
-  // (opening the page must not create an empty draft).
+  // Autosave once typing pauses — only for drafts, and an empty form never creates a note (opening the page must not
+  // leave an empty draft behind). Emptying a draft that already exists is saved like any other change.
   useEffect(() => {
-    if (!form || isFinal || readOnly || conflict || noteGone || discarding || !dirty || !hasContent(form)) return;
+    if (!form || isFinal || readOnly || conflict || noteGone || discarding || !dirty || (!hasContent(form) && !noteIdRef.current)) return;
     const t = setTimeout(() => { if (!finalizingRef.current && !discardingRef.current) void saveDraft(form); }, 1500);
     return () => clearTimeout(t);
   }, [form, isFinal, readOnly, conflict, noteGone, discarding, dirty, saveDraft]);
@@ -406,7 +411,7 @@ function NoteEditor() {
   useEffect(
     () => () => {
       const f = formRef.current;
-      if (f && editableDraftRef.current && hasContent(f) && JSON.stringify(f) !== snapRef.current && !finalizingRef.current && !discardingRef.current) {
+      if (f && editableDraftRef.current && (hasContent(f) || noteIdRef.current) && JSON.stringify(f) !== snapRef.current && !finalizingRef.current && !discardingRef.current) {
         void persist(f, true).catch(() => undefined); // nowhere left to show a failure: the next visit resumes the last saved draft
       }
     },
@@ -435,7 +440,7 @@ function NoteEditor() {
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       const f = formRef.current;
-      if (f && !discardingRef.current && JSON.stringify(f) !== snapRef.current && (hasContent(f) || !editableDraftRef.current)) e.preventDefault();
+      if (f && !discardingRef.current && JSON.stringify(f) !== snapRef.current && (hasContent(f) || noteIdRef.current || !editableDraftRef.current)) e.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
@@ -756,7 +761,8 @@ function NoteEditor() {
                 ...phrases[key].map((s) => ({ label: s, text: s })),
               ];
               return (
-                <div key={key} className="scroll-mt-28">
+                <Fragment key={key}>
+                <div className="scroll-mt-28">
                   <label htmlFor={`f-${key}`} className="block text-[12px] font-semibold text-dim-700 mb-1.5">
                     {label}<span className="text-red-500 ml-0.5" aria-hidden>*</span>
                   </label>
@@ -768,6 +774,13 @@ function NoteEditor() {
                   />
                   {!readOnly && <PhraseToolbar label={`Frases rápidas — ${label}`} chips={chips} onPick={(text) => addSnippet(key, text)} />}
                 </div>
+                {key === "assessment" && (!readOnly || form.diagnoses.length > 0) && (
+                  <DiagnosisPicker
+                    value={form.diagnoses} onChange={(next) => setField("diagnoses", next)}
+                    previous={lastFinal?.diagnoses ?? []} disabled={readOnly}
+                  />
+                )}
+                </Fragment>
               );
             })}
 
