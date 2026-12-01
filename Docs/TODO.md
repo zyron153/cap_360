@@ -688,6 +688,14 @@ people get push access).
 
 ## Immediate Next Steps
 
+- [~] **CID-11 diagnosis** (design: `superpowers/specs/2026-12-01-cid11-diagnosis-design.md`). Phase 1 (search, note
+  editor, history) is on `master`. **Release gate: not to `prod`** until authorised European Portuguese titles are
+  loaded ([DEPLOYMENT.md](DEPLOYMENT.md) §0.1).
+  - [ ] Send the WHO translation request (`superpowers/specs/2026-12-01-who-translation-request.md`)
+  - [ ] A clinician reviews the search terms in `apps/api/src/modules/icd/icd-search.ts`
+  - [ ] Phase 2: declaration PDF (needs `Staff.professionalNumber`; clinician reads the wording first)
+  - [ ] Phase 3: diagnosis statistics (admin only)
+  - [ ] Fix `clinical-extras.spec.ts` tab test: it still looks for "Em consulta", renamed "Agenda"
 - [ ] **Prod reference data:** staging got the Parametrizações + `services` data from dev on 2026-10-06 (one-off copy,
   [DEPLOYMENT.md](DEPLOYMENT.md) §0.4); prod starts empty. Agree with the clinic which groups/prices go live and load
   them the same way, or make the seed ship them (the seed is dev-only and hard-codes dev's `TIPO_SERVICO` → service links).

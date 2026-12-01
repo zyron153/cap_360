@@ -5,7 +5,7 @@
 
 ## Done
 
-- **Diagnóstico CID-11 na consulta (fase 1), 2026-12-01 — no ramo `feat/cid11-diagnosis`, sem merge nem deploy.**
+- **Diagnóstico CID-11 na consulta (fase 1), 2026-12-01 — em `master`, sem deploy.**
   Pesquisa CID-11 (2026-01) no editor da nota, vários diagnósticos (principal/secundário, provisório/confirmado),
   cifrados na nota, visíveis no histórico. **Não pode ir para produção** sem títulos em português europeu autorizados
   pela OMS (pedido redigido, não enviado). Corrigido de caminho: um `PATCH` sem `riskLevel` repunha o risco em "none".
