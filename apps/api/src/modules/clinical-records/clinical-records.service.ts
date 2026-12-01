@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@cap/database";
 import { RequestContext } from "../../common/context/request-context";
-import { ClinicalRecordsRepository } from "./clinical-records.repository";
+import { ClinicalRecordsRepository, type NoteWrite } from "./clinical-records.repository";
+import { IcdService } from "../icd/icd.service";
 import { CROSS_AUTHOR_READ_BASIS, REFERRAL_TARGET_ROLES } from "./clinical-records.constants";
 import { JwtUser } from "../../common/decorators/current-user.decorator";
 import {
@@ -16,6 +17,8 @@ import {
   ReferralStatus,
   REFERRAL_STATUS_TRANSITIONS,
   finalNoteIssues,
+  DiagnosisEntry,
+  DiagnosisInput,
   NOTE_CHANGED_CODE,
   NOTE_FINALIZED_CODE,
   NOTE_HAS_LINKED_RECORDS_CODE,
@@ -40,7 +43,10 @@ const REFERRAL_CHANGED_CODE = "REFERRAL_CHANGED";
  * See `Docs/modules/M7-clinical-records-emr.md` §3. */
 @Injectable()
 export class ClinicalRecordsService {
-  constructor(private readonly repo: ClinicalRecordsRepository) {}
+  constructor(
+    private readonly repo: ClinicalRecordsRepository,
+    private readonly icd: IcdService,
+  ) {}
 
   private isAdmin(user: JwtUser) {
     return user.roles.includes("admin");
@@ -72,8 +78,21 @@ export class ClinicalRecordsService {
 
   // ─── Clinical Notes ────────────────────────────────────────────────────────
 
+  /** The client names codes; the title and URI come from the classification table. A code already on the note keeps
+   * its stored copy, so a later release never rewrites a record (or makes it unsaveable when a code is retired). */
+  private async resolveDiagnoses(input: DiagnosisInput[], stored: DiagnosisEntry[]): Promise<DiagnosisEntry[]> {
+    const kept = new Map(stored.map((d) => [d.code, d]));
+    const fresh = input.filter((d) => !kept.has(d.code)).map((d) => d.code);
+    const found = new Map((fresh.length ? await this.icd.findByCodes(fresh) : []).map((c) => [c.code, c]));
+    return input.map(({ code, role, certainty }) => {
+      const source = kept.get(code) ?? found.get(code);
+      if (!source) throw new BadRequestException(`Código CID-11 desconhecido: ${code}`);
+      return { code, title: source.title, uri: source.uri, release: source.release, role, certainty };
+    });
+  }
+
   async createNote(patientId: string, dto: CreateClinicalNoteDto, user: JwtUser) {
-    const { draft, appointmentId, riskNotes, ...fields } = dto;
+    const { draft, appointmentId, riskNotes, diagnoses, ...fields } = dto;
     await this.ensurePatient(patientId);
     if (appointmentId && (await this.repo.findAppointmentPatientId(appointmentId)) !== patientId) {
       throw new BadRequestException("That appointment does not belong to this patient");
@@ -90,6 +109,7 @@ export class ClinicalRecordsService {
     // Risk detail: whitespace-only is "none", and a FINAL note at level "none" carries none (a draft keeps what was typed —
     // the doctor may flip the level back).
     const keepRiskNotes = riskNotes?.trim() && (draft || fields.riskLevel !== "none") ? riskNotes : undefined;
+    const coded = diagnoses && (await this.resolveDiagnoses(diagnoses, []));
     try {
       return await this.repo.createNote({
         patient: { connect: { id: patientId } },
@@ -97,6 +117,7 @@ export class ClinicalRecordsService {
         ...(appointmentId ? { appointment: { connect: { id: appointmentId } } } : {}),
         ...fields,
         ...(keepRiskNotes ? { riskNotes: keepRiskNotes } : {}),
+        ...(coded ? { diagnoses: coded } : {}),
         finalizedAt: draft ? null : new Date(),
       });
     } catch (err) {
@@ -155,7 +176,7 @@ export class ClinicalRecordsService {
       throw new BadRequestException("This note can no longer be edited — it locked 24h after it was finalized");
     }
     // The appointment link is fixed at creation (it isn't an update-able scalar in Prisma anyway).
-    const { draft, appointmentId: _fixed, expectedUpdatedAt, ...fields } = dto;
+    const { draft, appointmentId: _fixed, expectedUpdatedAt, diagnoses, ...fields } = dto;
     if (draft && !isDraft) throw new BadRequestException("A finalized note can't go back to draft");
 
     const staysDraft = isDraft && draft !== false;
@@ -164,7 +185,8 @@ export class ClinicalRecordsService {
       const issues = finalNoteIssues(merged);
       if (issues.length) throw new BadRequestException(issues.map((i) => i.message).join("; "));
     }
-    const data: Prisma.ClinicalNoteUpdateInput = { ...fields };
+    const data: NoteWrite<Prisma.ClinicalNoteUpdateInput> = { ...fields };
+    if (diagnoses) data.diagnoses = await this.resolveDiagnoses(diagnoses, note.diagnoses);
     // Risk detail: whitespace-only is "none"; and a note that is final with level "none" carries no risk text — without
     // this, lowering the level left the old detail stored behind a "no risk" badge (a draft keeps it: the level may flip back).
     if (typeof fields.riskNotes === "string" && !fields.riskNotes.trim()) data.riskNotes = null;

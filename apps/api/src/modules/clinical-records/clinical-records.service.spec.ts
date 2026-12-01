@@ -4,6 +4,7 @@ import { Prisma } from "@cap/database";
 import { RequestContext } from "../../common/context/request-context";
 import { ClinicalRecordsService } from "./clinical-records.service";
 import { ClinicalRecordsRepository } from "./clinical-records.repository";
+import { IcdService } from "../icd/icd.service";
 
 const repo = {
   createNote: jest.fn(),
@@ -30,6 +31,8 @@ const repo = {
   findPatientNames: jest.fn(),
 };
 
+const icd = { findByCodes: jest.fn() };
+
 const ADMIN = { sub: "admin-1", email: "a@cap.cv", roles: ["admin"] };
 const DR_SILVA = { sub: "dr-silva", email: "silva@cap.cv", roles: ["doctor"] };
 
@@ -54,7 +57,7 @@ describe("ClinicalRecordsService", () => {
 
   beforeEach(async () => {
     const mod = await Test.createTestingModule({
-      providers: [ClinicalRecordsService, { provide: ClinicalRecordsRepository, useValue: repo }],
+      providers: [ClinicalRecordsService, { provide: ClinicalRecordsRepository, useValue: repo }, { provide: IcdService, useValue: icd }],
     }).compile();
     service = mod.get(ClinicalRecordsService);
     jest.clearAllMocks(); // clears calls, not implementations — so reset the ones a test may flip
@@ -903,6 +906,42 @@ describe("ClinicalRecordsService", () => {
         expect(err).toBeInstanceOf(ConflictException);
         expect(err.getResponse()).toMatchObject({ code: "REFERRAL_CHANGED", referral: { id: "r2", status: "declined" } });
       });
+    });
+  });
+
+  describe("diagnoses (CID-11)", () => {
+    const FULL = { sessionType: "individual", presentingConcerns: "x", observations: "y", assessment: "z", plan: "w", riskLevel: "none" };
+    const IN = [{ code: "6B00", role: "principal", certainty: "confirmed" }];
+
+    it("takes title and URI from the table, never from the client", async () => {
+      icd.findByCodes.mockResolvedValue([{ code: "6B00", title: "WHO title", uri: "u", release: "2026-01" }]);
+      repo.createNote.mockResolvedValue(note());
+      await service.createNote("p1", { ...FULL, diagnoses: [{ ...IN[0], title: "forged" }] } as never, DR_SILVA);
+      expect(repo.createNote.mock.calls[0][0].diagnoses).toEqual([
+        { code: "6B00", title: "WHO title", uri: "u", release: "2026-01", role: "principal", certainty: "confirmed" },
+      ]);
+    });
+
+    it("rejects an unknown code and writes nothing", async () => {
+      icd.findByCodes.mockResolvedValue([]);
+      await expect(service.createNote("p1", { ...FULL, diagnoses: IN } as never, DR_SILVA)).rejects.toThrow("Código CID-11 desconhecido: 6B00");
+      expect(repo.createNote).not.toHaveBeenCalled();
+    });
+
+    it("keeps the stored copy of a code the current release no longer has", async () => {
+      const stored = { code: "6B00", title: "Old title", uri: "u", release: "2024-01", role: "principal", certainty: "provisional" };
+      repo.findNoteById.mockResolvedValue({ ...note({ finalizedAt: new Date() }), diagnoses: [stored] });
+      repo.updateNote.mockResolvedValue(note());
+      icd.findByCodes.mockResolvedValue([]);
+      await service.updateNote("note-1", { diagnoses: IN } as never, DR_SILVA);
+      expect(repo.updateNote.mock.calls[0][1].diagnoses).toEqual([{ ...stored, certainty: "confirmed" }]);
+    });
+
+    it("does not touch diagnoses when the update omits them", async () => {
+      repo.findNoteById.mockResolvedValue(note({ finalizedAt: null })); // a draft: the fixture's date is past the 24 h lock
+      repo.updateNote.mockResolvedValue(note());
+      await service.updateNote("note-1", { plan: "x" } as never, DR_SILVA);
+      expect(repo.updateNote.mock.calls[0][1].diagnoses).toBeUndefined();
     });
   });
 });

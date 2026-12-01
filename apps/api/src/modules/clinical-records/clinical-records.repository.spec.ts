@@ -411,4 +411,36 @@ describe("ClinicalRecordsRepository — field encryption", () => {
       expect(prisma.clinicalNote.findMany).not.toHaveBeenCalled();
     });
   });
+
+  describe("diagnoses (CID-11)", () => {
+    const DX = [{ code: "6B00", title: "T", uri: "u", release: "2026-01", role: "principal" as const, certainty: "provisional" as const }];
+    const fields = { presentingConcerns: "c", observations: "o", assessment: "a", plan: "p" };
+    const storedRow = () => ({
+      id: "n1", riskNotes: null,
+      presentingConcerns: encryption.encrypt("c"), observations: encryption.encrypt("o"),
+      assessment: encryption.encrypt("a"), plan: encryption.encrypt("p"),
+    });
+
+    it("encrypts diagnoses on write and returns them parsed on read", async () => {
+      prisma.clinicalNote.create.mockImplementation(({ data }) => Promise.resolve({ id: "n1", ...data }));
+      const saved = await repo.createNote({ ...fields, diagnoses: DX } as never);
+      const stored = prisma.clinicalNote.create.mock.calls[0][0].data.diagnoses;
+      expect(stored).not.toContain("6B00");
+      expect(JSON.parse(encryption.decrypt(stored))).toEqual(DX);
+      expect(saved.diagnoses).toEqual(DX);
+    });
+
+    it("an update without diagnoses leaves the column alone; [] clears it", async () => {
+      prisma.clinicalNote.update.mockResolvedValue(storedRow());
+      await repo.updateNote("n1", { sessionType: "individual" });
+      expect("diagnoses" in prisma.clinicalNote.update.mock.calls[0][0].data).toBe(false);
+      await repo.updateNote("n1", { diagnoses: [] });
+      expect(prisma.clinicalNote.update.mock.calls[1][0].data.diagnoses).toBeNull();
+    });
+
+    it("a note with no diagnoses reads as an empty list", async () => {
+      prisma.clinicalNote.findUnique.mockResolvedValue({ ...storedRow(), diagnoses: null });
+      expect((await repo.findNoteById("n1"))!.diagnoses).toEqual([]);
+    });
+  });
 });
