@@ -1,22 +1,22 @@
-import { TechplaceClientService, TECHPLACE_UNCERTAIN } from "./techplace-client.service";
+import { TechplaceClientService } from "./techplace-client.service";
 import { EFaturaError } from "../efatura.errors";
 
 const res = (status: number, body: unknown) =>
   ({ ok: status >= 200 && status < 300, status, text: async () => (typeof body === "string" ? body : JSON.stringify(body)) }) as unknown as Response;
-const ok = (data: unknown) => res(200, { success: true, msg: "Operação bem sucedida", data });
-const netError = (code: string) => Object.assign(new TypeError("fetch failed"), { cause: { code } });
-
-const KEY = { apiKey: "k-1" };
-const LOGIN = { username: "cap", password: "pw" };
+const ok = (data: unknown, status = 200) => res(status, { success: true, msg: "Operação bem sucedida", data });
+const SALE = { id: "f-1", numero: "FR2026-1", tipo: "FR", total: 100 };
 
 let fetchMock: jest.SpyInstance;
 let client: TechplaceClientService;
+const previous = process.env.TECHPLACE_TOKEN;
 
 beforeEach(() => {
+  process.env.TECHPLACE_TOKEN = "sat_test";
   fetchMock = jest.spyOn(global, "fetch");
   client = new TechplaceClientService();
 });
 afterEach(() => fetchMock.mockRestore());
+afterAll(() => void (previous === undefined ? delete process.env.TECHPLACE_TOKEN : (process.env.TECHPLACE_TOKEN = previous)));
 
 const caught = async (p: Promise<unknown>): Promise<EFaturaError> => {
   try {
@@ -28,116 +28,68 @@ const caught = async (p: Promise<unknown>): Promise<EFaturaError> => {
 };
 
 describe("TechplaceClientService.issue", () => {
-  it("posts the sale with the api key and returns the sale's id and number", async () => {
-    fetchMock.mockResolvedValueOnce(ok({ faturaId: "f-1", vendaCode: "FRAA-9" }));
-    expect(await client.issue(KEY, { CODIGO_EXT: "sub-1" })).toEqual({ ok: true, data: { faturaId: "f-1", vendaCode: "FRAA-9" } });
+  it("posts the sale with the company token and returns its id, number and total", async () => {
+    fetchMock.mockResolvedValueOnce(ok(SALE, 201));
+    expect(await client.issue({ numero_externo: "sub-1" })).toEqual({ ok: true, data: { id: "f-1", numero: "FR2026-1", total: 100 } });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://api.techplace.cv/api/v1/fatura/sincronizador");
+    expect(url).toBe("https://api.techplace.cv/api/v1/integracao/fatura");
     expect(init.method).toBe("POST");
-    expect(init.headers["api-key"]).toBe("k-1");
-    expect(init.headers["x-api-key"]).toBe("k-1");
-    expect(init.headers.Authorization).toBeUndefined();
-    expect(JSON.parse(init.body)).toEqual({ CODIGO_EXT: "sub-1" });
+    expect(init.headers.Authorization).toBe("Bearer sat_test");
+    expect(JSON.parse(init.body)).toEqual({ numero_externo: "sub-1" });
   });
 
   it("treats success:false — even on HTTP 200 — as a refusal carrying Techplace's message and code", async () => {
-    fetchMock.mockResolvedValueOnce(res(200, { success: false, msg: "Estoque insuficiente", data: { error_code: "INSUFFICIENT_STOCK" } }));
-    expect(await client.issue(KEY, {})).toEqual({ ok: false, code: "INSUFFICIENT_STOCK", message: "Estoque insuficiente" });
+    fetchMock.mockResolvedValueOnce(res(200, { success: false, msg: "O NIF tem de ter 9 algarismos.", data: { error_code: "VALIDATION_ERROR" } }));
+    expect(await client.issue({})).toEqual({ ok: false, code: "VALIDATION_ERROR", message: "O NIF tem de ter 9 algarismos." });
   });
 
-  it("reads a 4xx refusal the same way", async () => {
-    fetchMock.mockResolvedValueOnce(res(400, { success: false, msg: "O campo 'entidadeID' é obrigatório", data: null }));
-    expect(await client.issue(KEY, {})).toMatchObject({ ok: false, code: "TP_HTTP_400" });
-  });
-
-  it("logs in once, reuses the token, and re-authenticates exactly once on a 401", async () => {
-    fetchMock
-      .mockResolvedValueOnce(ok({ token: "jwt-1" })) // /auth
-      .mockResolvedValueOnce(res(401, { success: false, msg: "Token expired" }))
-      .mockResolvedValueOnce(ok({ token: "jwt-2" })) // /auth again
-      .mockResolvedValueOnce(ok({ faturaId: "f-1", vendaCode: "FRAA-9" }));
-    expect((await client.issue(LOGIN, {})).ok).toBe(true);
-    expect(fetchMock.mock.calls[3][1].headers.Authorization).toBe("Bearer jwt-2");
-
-    fetchMock.mockResolvedValueOnce(ok({ faturaId: "f-2", vendaCode: "FRAA-10" }));
-    await client.issue(LOGIN, {});
-    expect(fetchMock).toHaveBeenCalledTimes(5); // no third login: the token is cached
-  });
-
-  it("gives up with a non-retryable error when the 401 repeats", async () => {
-    fetchMock.mockResolvedValue(res(401, { success: false, msg: "no" }));
-    const e = await caught(client.issue(KEY, {}));
-    expect(e.code).toBe("TP_UNAUTHORIZED");
-    expect(e.retryable).toBe(false);
-  });
-
-  it("retries safely when the request never left (connection refused)", async () => {
-    fetchMock.mockRejectedValueOnce(netError("ECONNREFUSED"));
-    const e = await caught(client.issue(KEY, {}));
-    expect(e).toMatchObject({ code: "TP_NETWORK", retryable: true });
+  it("gives up on a bad token, passing on which permission is missing", async () => {
+    fetchMock.mockResolvedValueOnce(res(403, { success: false, msg: "Este token não tem permissão para criar/emitir em \"Fatura-Recibo\".", data: {} }));
+    const e = await caught(client.issue({}));
+    expect(e).toMatchObject({ code: "TP_UNAUTHORIZED", retryable: false });
+    expect(e.message).toContain("Fatura-Recibo");
   });
 
   it.each([
-    ["a timeout", () => fetchMock.mockRejectedValueOnce(Object.assign(new Error("timeout"), { name: "TimeoutError" }))],
-    ["a reset after sending", () => fetchMock.mockRejectedValueOnce(netError("ECONNRESET"))],
-    ["a 502", () => fetchMock.mockResolvedValueOnce(res(502, "bad gateway"))],
-    ["a 200 with an unreadable body", () => fetchMock.mockResolvedValueOnce(res(200, "<html>proxy</html>"))],
-  ])("never auto-resends a sale after %s: the outcome is unknown", async (_name, arrange) => {
+    ["a timeout", () => fetchMock.mockRejectedValueOnce(new Error("timeout")), "TP_NETWORK"],
+    ["a 502", () => fetchMock.mockResolvedValueOnce(res(502, "bad gateway")), "TP_HTTP_502"],
+    ["a 429", () => fetchMock.mockResolvedValueOnce(res(429, "")), "TP_HTTP_429"],
+    ["a 200 with an unreadable body", () => fetchMock.mockResolvedValueOnce(res(200, "<html>proxy</html>")), "TP_BAD_RESPONSE"],
+    ["an accepted sale without its number", () => fetchMock.mockResolvedValueOnce(ok({ id: "f-1", total: 100 })), "TP_BAD_RESPONSE"],
+  ])("is retryable after %s: numero_externo makes the resend safe", async (_name, arrange, code) => {
     arrange();
-    const e = await caught(client.issue(KEY, {}));
-    expect(e).toMatchObject({ code: TECHPLACE_UNCERTAIN, retryable: false });
+    expect(await caught(client.issue({}))).toMatchObject({ code, retryable: true });
   });
 
-  it("does not trust an accepted sale without its id", async () => {
-    fetchMock.mockResolvedValueOnce(ok({ vendaCode: "FRAA-9" }));
-    expect((await caught(client.issue(KEY, {}))).code).toBe(TECHPLACE_UNCERTAIN);
-  });
-
-  it("asks to slow down on 429 (retryable, nothing was processed)", async () => {
-    fetchMock.mockResolvedValueOnce(res(429, ""));
-    expect(await caught(client.issue(KEY, {}))).toMatchObject({ code: "TP_HTTP_429", retryable: true });
+  it("never surfaces a platform body that could echo patient data", async () => {
+    fetchMock.mockResolvedValueOnce(res(500, "NIF 987654321 Maria Paciente"));
+    const e = await caught(client.issue({}));
+    expect(e.message).not.toContain("987654321");
+    expect(e.message).not.toContain("Maria");
   });
 });
 
 describe("TechplaceClientService other calls", () => {
-  it("a read that fails technically is simply retryable", async () => {
-    fetchMock.mockResolvedValueOnce(res(503, ""));
-    expect(await caught(client.saleTotal(KEY, "f-1"))).toMatchObject({ code: "TP_NETWORK", retryable: true });
+  it("finds a sale by our number, and answers null when there is none", async () => {
+    fetchMock.mockResolvedValueOnce(ok(SALE));
+    expect(await client.findSale("a b")).toMatchObject({ numero: "FR2026-1", total: 100 });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.techplace.cv/api/v1/integracao/fatura/a%20b");
+    fetchMock.mockResolvedValueOnce(res(404, { success: false, msg: "Não existe", data: { error_code: "NOT_FOUND" } }));
+    expect(await client.findSale("x")).toBeNull();
   });
 
-  it("returns the total Techplace recorded, or null when it cannot be read", async () => {
-    fetchMock.mockResolvedValueOnce(ok([{ VALOR_FATURA: "3000.00" }]));
-    expect(await client.saleTotal(KEY, "f 1")).toBe(3000);
-    expect(fetchMock.mock.calls[0][0]).toBe("https://api.techplace.cv/api/v1/venda/id?id=f%201");
-    fetchMock.mockResolvedValueOnce(ok([]));
-    expect(await client.saleTotal(KEY, "f-1")).toBeNull();
-    fetchMock.mockResolvedValueOnce(res(404, { success: false, msg: "Venda não encontrada" }));
-    expect(await client.saleTotal(KEY, "f-1")).toBeNull();
+  it("registers an article, and reports one that already exists", async () => {
+    fetchMock.mockResolvedValueOnce(ok({ id: "prod-1" }));
+    expect(await client.registerProduct({ nome: "Consulta" })).toEqual({ ok: true, data: { id: "prod-1" } });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.techplace.cv/api/v1/produto");
+    fetchMock.mockResolvedValueOnce(res(409, { success: false, msg: "Já existe", data: { error_code: "DUPLICATE_ENTRY" } }));
+    expect(await client.registerProduct({})).toMatchObject({ ok: false, code: "DUPLICATE_ENTRY" });
   });
 
-  it("registers a product and returns its id once", async () => {
-    fetchMock.mockResolvedValueOnce(ok({ produtoID: "prod-1" }));
-    expect(await client.registerProduct(KEY, { DESIG: "Consulta" })).toEqual({ ok: true, data: { produtoID: "prod-1" } });
-    fetchMock.mockResolvedValueOnce(res(400, { success: false, msg: "Produto já existe", data: { error_code: "DUPLICATE_ENTRY" } }));
-    expect(await client.registerProduct(KEY, {})).toMatchObject({ ok: false, code: "DUPLICATE_ENTRY" });
-  });
-
-  it("lists the reference ids an admin copies into the settings", async () => {
+  it("names the token's company and lists the ids an admin copies into the settings", async () => {
     fetchMock
-      .mockResolvedValueOnce(ok([{ ID: "t-1", DESIG: "FR", DESCR: "Fatura-Recibo" }]))
-      .mockResolvedValueOnce(ok([{ ID: "m-1", DESIG: "Dinheiro" }]))
-      .mockResolvedValueOnce(ok([{ id: "c-1", DESCR: "30 dias" }]));
-    expect(await client.lookups(KEY)).toEqual({
-      tipos: [{ id: "t-1", name: "FR · Fatura-Recibo" }],
-      metodos: [{ id: "m-1", name: "Dinheiro" }],
-      condicoes: [{ id: "c-1", name: "30 dias" }],
-    });
-  });
-
-  it("never logs or surfaces a platform body that could echo patient data", async () => {
-    fetchMock.mockResolvedValueOnce(res(500, "NIF 987654321 Maria Paciente"));
-    const e = await caught(client.issue(KEY, {}));
-    expect(e.message).not.toContain("987654321");
-    expect(e.message).not.toContain("Maria");
+      .mockResolvedValueOnce(ok({ empresa: "CAPCV" }))
+      .mockResolvedValueOnce(ok({ iva: [{ id: "i-1", nome: "IVA", taxa: 15 }], metodos_pagamento: [{ id: "m-1", nome: "Dinheiro" }] }));
+    expect(await client.lookups()).toEqual({ empresa: "CAPCV", iva: [{ id: "i-1", name: "IVA 15%" }], metodos: [{ id: "m-1", name: "Dinheiro" }] });
   });
 });

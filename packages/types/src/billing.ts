@@ -169,7 +169,7 @@ export interface EFaturaSubmission {
   documentNumber: number | null;
   /** The platform's unique document id (45 chars); the QR code / public reference. */
   iud: string | null;
-  /** Techplace's number for the sale (e.g. "FRAA-123"); null on the DNRE-direct transport. */
+  /** Techplace's number for the sale (e.g. "FR2026-1"); null on the DNRE-direct transport. */
   externalCode: string | null;
   issuedAt: string | null;
   reason: string | null;

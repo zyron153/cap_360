@@ -1,17 +1,15 @@
 import { EFaturaError } from "../efatura.errors";
-import { fmtCents } from "../dfe/money";
 
-// Pure: turns a fully-paid CAP invoice into the body of POST /fatura/sincronizador.
-// ASSUMPTIONS, each one a question for Techplace (Docs/modules/M6b-efatura-techplace.md, Q5–Q8, Q13):
-//  - `preco_unid` is the TAX-INCLUSIVE unit price (CAP prices are). The service checks the total
-//    Techplace recorded afterwards, so a wrong guess shows up on the first sale, not in the books.
-//  - `desconto_financeiro` is an amount, not a percentage.
-//  - `cliente_externo` is the CODIGO_EXT of the customer registered with /cliente/sincronizador;
-//    we use the patient's NIF as that code (a customer is its NIF, and a corrected NIF is a new one).
+// Pure: turns a fully-paid CAP invoice into the body of POST /integracao/fatura.
+//  - `preco` is the TAX-INCLUSIVE unit price (the route's default, and how CAP prices work). The
+//    service checks the total Techplace recorded afterwards.
+//  - the route documents no discount field, so a health-plan discount is taken off the line prices.
 //  - one payment method per sale; with several, the largest payment names it.
+//  - the customer is created by Techplace from NIF + name; a Talão de Venda goes without one.
 
 export interface TpLine {
-  productId: string;
+  /** Techplace article id, or our service code when only that is known. */
+  article: { produto_id: string } | { codigo_externo: string };
   quantity: number;
   /** Line total in cents (positive: negative lines are summed into `discountCents`). */
   totalCents: number;
@@ -19,41 +17,42 @@ export interface TpLine {
 
 export interface TpIssueInput {
   kind: "invoice_receipt" | "sales_receipt";
-  /** The submission id: Techplace's CODIGO_EXT for the sale. */
-  codigoExt: string;
-  /** The customer's CODIGO_EXT (the NIF, or the walk-in code). Techplace requires one. */
-  customerExt?: string;
+  /** The submission id: unique across environments, which all share one Techplace company (the
+   * CAP invoice number is not), so a resend can only ever match this sale. */
+  numeroExterno: string;
+  invoiceNumber: string;
+  customer?: { nif: string; nome: string };
   lines: TpLine[];
   discountCents: number;
-  totalCents: number;
   methodId: string;
 }
 
-export interface TpIssueConfig {
-  entityId: string;
-  userId: string;
-  types: { invoice_receipt: string; sales_receipt: string };
-  conditionId: string;
+/** Spreads a discount over the lines in proportion to their value, to the cent. */
+function netOfDiscount(lines: TpLine[], discountCents: number): TpLine[] {
+  const gross = lines.reduce((s, l) => s + l.totalCents, 0);
+  const shares = lines.map((l) => Math.floor((discountCents * l.totalCents) / gross));
+  let rest = discountCents - shares.reduce((s, x) => s + x, 0);
+  return lines.map((l, i) => {
+    const extra = rest > 0 && l.totalCents > shares[i] ? 1 : 0;
+    rest -= extra;
+    return { ...l, totalCents: l.totalCents - shares[i] - extra };
+  });
 }
 
-const money = (cents: number) => Number(fmtCents(cents));
-
-export function toIssueBody(i: TpIssueInput, c: TpIssueConfig) {
+export function toIssueBody(i: TpIssueInput) {
+  const lines = i.discountCents > 0 ? netOfDiscount(i.lines, i.discountCents) : i.lines;
   return {
-    entidadeID: c.entityId,
-    utilizador: c.userId,
-    estadoPagamento: 2, // the sync route records one full payment: only FR/TV go through it
-    valorPagamento: money(i.totalCents),
-    tipoFatura: c.types[i.kind],
-    condicaoPagamento: c.conditionId,
-    metodoPagamento: i.methodId,
-    ...(i.customerExt ? { cliente_externo: i.customerExt } : {}),
-    produtos: i.lines.map((l) => {
+    numero_externo: i.numeroExterno,
+    tipo: i.kind === "invoice_receipt" ? "FR" : "TV",
+    ...(i.customer ? { cliente: i.customer } : {}),
+    linhas: lines.map((l) => {
       const qty = Math.max(1, l.quantity);
-      return { produto_id: l.productId, qttd: qty, preco_unid: Number((l.totalCents / qty / 100).toFixed(5)) };
+      // a total that does not divide by the quantity goes as one unit: never off by a rounding cent
+      const exact = l.totalCents % qty === 0;
+      return { ...l.article, quantidade: exact ? qty : 1, preco: (exact ? l.totalCents / qty : l.totalCents) / 100 };
     }),
-    desconto_financeiro: money(i.discountCents),
-    CODIGO_EXT: i.codigoExt,
+    pagamentos: [{ metodo_id: i.methodId }],
+    nota: i.invoiceNumber,
   };
 }
 

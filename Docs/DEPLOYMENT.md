@@ -697,7 +697,8 @@ Never commit `.env.production` to the repository. Use `1Password` or `Vault` for
 
 ### Techplace transport (instead of the above)
 
-Set `EFATURA_PROVIDER=techplace` in the API env (default `dnre`); optional `TECHPLACE_BASE_URL`
-(default `https://api.techplace.cv`). Steps 1–2 and the certificate/OAuth parts of 4–5 do not apply:
-configure the Techplace card in the UI instead. Not yet run against Techplace — read
-[`modules/M6b-efatura-techplace.md`](modules/M6b-efatura-techplace.md) (assumptions, open questions) before enabling.
+Set `EFATURA_PROVIDER=techplace` and `TECHPLACE_TOKEN` (the company's `sat_…` API token) in the stack's `.env.prod`,
+then recreate the API (`up -d --force-recreate api`; a restart keeps the old env). Locally they go in `apps/api/.env`.
+Steps 1–2 and the certificate/OAuth parts of 4–5 do not apply: configure the Techplace card in the UI instead.
+**There is no Techplace sandbox — every environment holding the token writes into the real company.** Read
+[`modules/M6b-efatura-techplace.md`](modules/M6b-efatura-techplace.md) (what is not yet verified) before enabling.

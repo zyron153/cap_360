@@ -1,3 +1,6 @@
+> **Historical plan (2026-10).** Techplace has since published a token API and the code uses it; the current state is in
+> [modules/M6b-efatura-techplace.md](modules/M6b-efatura-techplace.md).
+
 Plan — move e-Fatura reporting from DNRE-direct to Techplace (api.techplace.cv)
 Context
 CAP 360 currently reports invoices straight to DNRE's Plataforma Eletrónica: signed XAdES XML, OAuth2 PKCE, ICP-CV certificate, our own LED numbering (apps/api/src/modules/efatura, ~4 000 lines incl. tests, never run live). The clinic may instead go through Techplace, a certified CV POS/invoicing vendor that handles DNRE compliance itself. Decisions so far: Techplace replaces DNRE-direct (no permanent provider switch). We only have the public docs (no credentials). Scope is everything the current code does (issue, receipts, credit note / cancel, status). The frontend should barely change.

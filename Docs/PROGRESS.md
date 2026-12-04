@@ -1,9 +1,19 @@
 # PROGRESS
 
-> Snapshot overwritten each session. Última atualização: 2026-12-01.
+> Snapshot overwritten each session. Última atualização: 2026-12-04.
 > Detalhe completo em [REVIEW.md](REVIEW.md) e [TODO.md](TODO.md).
 
 ## Done
+
+- **e-Fatura pelo Techplace — passagem à API por token, 2026-12-04. Em `master`.** A integração usa agora
+  `/integracao/*` com o token da empresa (`TECHPLACE_TOKEN`): FR e TV, reenvio automático seguro (`numero_externo` = ID da
+  submissão), artigos registados na primeira fatura; saíram as definições de utilizador, entidade, tipos, condição e unidade.
+  O desconto do plano de saúde é repartido pelos preços das linhas (a confirmar com o contabilista). Teste real: **FR2026-1**
+  (100 CVE) emitida, lida e reenviada sem duplicar. Token já no `.env.prod` de staging.
+  **Verificação:** unitários do e-Fatura 202/203 (um teste HTTP do DNRE falha sob carga e passa sozinho); typecheck e lint
+  da API e do ecrã; o novo cliente contra a API real só em leitura. **Por verificar:** uma fatura a partir dos ecrãs
+  (artigo novo, Talão sem cliente), o ecrã no browser e a FR2026-1 no Ilhapay. Detalhe em
+  [M6b](modules/M6b-efatura-techplace.md).
 
 - **Sem registo não se conclui a consulta, 2026-12-01 — em `master`, sem deploy.** Concluir passa a exigir uma nota
   clínica **finalizada** ligada à marcação (um rascunho não conta), a partir de qualquer estado; o admin é a exceção. A API

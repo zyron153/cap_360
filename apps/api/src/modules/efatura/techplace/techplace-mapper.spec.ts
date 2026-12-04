@@ -1,47 +1,54 @@
-import { pickMethod, toIssueBody } from "./techplace-mapper";
+import { pickMethod, toIssueBody, type TpIssueInput } from "./techplace-mapper";
 import { EFaturaError } from "../efatura.errors";
 
-const CFG = { entityId: "ent-1", userId: "usr-1", types: { invoice_receipt: "FR", sales_receipt: "TV" }, conditionId: "cond-1" };
+const input = (over: Partial<TpIssueInput> = {}): TpIssueInput => ({
+  kind: "invoice_receipt",
+  numeroExterno: "sub-1",
+  invoiceNumber: "INV-2026-0001",
+  customer: { nif: "987654321", nome: "Maria Paciente" },
+  lines: [{ article: { produto_id: "p1" }, quantity: 1, totalCents: 300_000 }],
+  discountCents: 0,
+  methodId: "m-cash",
+  ...over,
+});
+const cents = (b: ReturnType<typeof toIssueBody>) => b.linhas.reduce((s, l) => s + Math.round(l.preco * 100) * l.quantidade, 0);
 
 describe("toIssueBody", () => {
-  it("maps a paid Fatura-Recibo to the sync body, linking the customer by NIF", () => {
-    const body = toIssueBody(
-      { kind: "invoice_receipt", codigoExt: "sub-1", customerExt: "987654321", lines: [{ productId: "p1", quantity: 1, totalCents: 300_000 }], discountCents: 0, totalCents: 300_000, methodId: "m-cash" },
-      CFG
-    );
-    expect(body).toEqual({
-      entidadeID: "ent-1",
-      utilizador: "usr-1",
-      estadoPagamento: 2,
-      valorPagamento: 3000,
-      tipoFatura: "FR",
-      condicaoPagamento: "cond-1",
-      metodoPagamento: "m-cash",
-      cliente_externo: "987654321",
-      produtos: [{ produto_id: "p1", qttd: 1, preco_unid: 3000 }],
-      desconto_financeiro: 0,
-      CODIGO_EXT: "sub-1",
+  it("maps a paid Fatura-Recibo", () => {
+    expect(toIssueBody(input())).toEqual({
+      numero_externo: "sub-1",
+      tipo: "FR",
+      cliente: { nif: "987654321", nome: "Maria Paciente" },
+      linhas: [{ produto_id: "p1", quantidade: 1, preco: 3000 }],
+      pagamentos: [{ metodo_id: "m-cash" }],
+      nota: "INV-2026-0001",
     });
   });
 
-  it("leaves the customer out of a Talão de Venda", () => {
-    const body = toIssueBody(
-      { kind: "sales_receipt", codigoExt: "sub-2", lines: [{ productId: "p1", quantity: 1, totalCents: 150_050 }], discountCents: 0, totalCents: 150_050, methodId: "m-card" },
-      CFG
-    );
-    expect(body.tipoFatura).toBe("TV");
-    expect(body).not.toHaveProperty("cliente_externo");
-    expect(body.valorPagamento).toBe(1500.5);
+  it("sends a Talão de Venda without a customer, an article referred to by code", () => {
+    const body = toIssueBody(input({ kind: "sales_receipt", customer: undefined, lines: [{ article: { codigo_externo: "CONSULTA" }, quantity: 1, totalCents: 150_050 }] }));
+    expect(body.tipo).toBe("TV");
+    expect(body).not.toHaveProperty("cliente");
+    expect(body.linhas).toEqual([{ codigo_externo: "CONSULTA", quantidade: 1, preco: 1500.5 }]);
   });
 
-  it("sends the unit price of a multi-unit line, and the health-plan discount as desconto_financeiro", () => {
-    const body = toIssueBody(
-      { kind: "invoice_receipt", codigoExt: "sub-3", customerExt: "987654321", lines: [{ productId: "p1", quantity: 3, totalCents: 10_000 }], discountCents: 2_500, totalCents: 7_500, methodId: "m" },
-      CFG
-    );
-    expect(body.produtos).toEqual([{ produto_id: "p1", qttd: 3, preco_unid: 33.33333 }]);
-    expect(body.desconto_financeiro).toBe(25);
-    expect(body.valorPagamento).toBe(75);
+  it("keeps the quantity when the total divides, and sends one unit when it would be off by a cent", () => {
+    const lines = (totalCents: number) => toIssueBody(input({ lines: [{ article: { produto_id: "p1" }, quantity: 3, totalCents }] })).linhas[0];
+    expect(lines(9_000)).toMatchObject({ quantidade: 3, preco: 30 });
+    expect(lines(10_000)).toMatchObject({ quantidade: 1, preco: 100 });
+  });
+
+  it("takes the discount off the lines in proportion, to the exact cent", () => {
+    const body = toIssueBody(input({
+      lines: [
+        { article: { produto_id: "a" }, quantity: 1, totalCents: 10_000 },
+        { article: { produto_id: "b" }, quantity: 3, totalCents: 10_000 },
+        { article: { produto_id: "c" }, quantity: 1, totalCents: 10_000 },
+      ],
+      discountCents: 10_000,
+    }));
+    expect(cents(body)).toBe(20_000);
+    expect(body.linhas.map((l) => [l.quantidade, l.preco])).toEqual([[1, 66.66], [1, 66.67], [1, 66.67]]);
   });
 });
 

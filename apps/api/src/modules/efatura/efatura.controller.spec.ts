@@ -6,7 +6,6 @@ const config = {
   update: jest.fn(),
   setCertificate: jest.fn(),
   removeCertificate: jest.fn(),
-  getTechplaceCredentials: jest.fn(),
 };
 const auth = { authorizeUrl: jest.fn(), handleCallback: jest.fn(), disconnect: jest.fn() };
 const techplace = { lookups: jest.fn() };
@@ -69,9 +68,8 @@ describe("EFaturaController", () => {
 
   describe("Techplace test", () => {
     it("returns the lists, and a platform failure as a message instead of a 500", async () => {
-      config.getTechplaceCredentials.mockResolvedValue({ apiKey: "k" });
-      techplace.lookups.mockResolvedValueOnce({ tipos: [], metodos: [], condicoes: [] });
-      expect(await ctl.testTechplace()).toEqual({ tipos: [], metodos: [], condicoes: [] });
+      techplace.lookups.mockResolvedValueOnce({ empresa: "CAP", iva: [], metodos: [] });
+      expect(await ctl.testTechplace()).toEqual({ empresa: "CAP", iva: [], metodos: [] });
       techplace.lookups.mockRejectedValueOnce(new EFaturaError("TP_UNAUTHORIZED", "O Techplace recusou as credenciais (401)", false));
       expect(await ctl.testTechplace()).toEqual({ error: "O Techplace recusou as credenciais (401)" });
     });

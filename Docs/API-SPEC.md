@@ -379,7 +379,11 @@ DELETE /efatura/certificate
 POST   /efatura/oauth/authorize      — { url }: where to send the browser for the taxpayer's consent (Authorization Code + PKCE)
 GET    /efatura/oauth/callback       — DNRE redirects here (the Redirect URI registered in the PE); sends the admin on to /settings
 POST   /efatura/oauth/disconnect
+POST   /efatura/techplace/test       — Techplace transport: { empresa, iva[], metodos[] } for the server's TECHPLACE_TOKEN, or { error }
 ```
+
+With `EFATURA_PROVIDER=techplace` (see `modules/M6b-efatura-techplace.md`) the certificate and OAuth routes are
+unused, `config` reports `provider: "techplace"`, and a retry re-sends under the same `numero_externo`.
 
 There is still no standalone `POST /invoices/:id/issue` and no `GET /invoices/:id/pdf` — a receipt
 PDF is generated per request by `GET /invoices/:id/receipt` and streamed back (no R2), not issued as a separate workflow step. A `draft` invoice now gets issued

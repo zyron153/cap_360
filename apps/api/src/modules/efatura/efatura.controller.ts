@@ -80,14 +80,13 @@ export class EFaturaController {
     }
   }
 
-  /** "Testar ligação" (Techplace transport): logs in and lists the ids the admin has to copy into the
-   * settings. Runs with the credentials alone, before the rest of the form is filled in. */
+  /** "Testar ligação" (Techplace transport): names the token's company and lists the ids the admin
+   * has to copy into the settings. Needs the token alone, before the form is filled in. */
   @Post("techplace/test")
   @HttpCode(HttpStatus.OK)
   async testTechplace() {
-    const creds = await this.config.getTechplaceCredentials();
     try {
-      return await this.techplace.lookups(creds);
+      return await this.techplace.lookups();
     } catch (e) {
       if (e instanceof EFaturaError) return { error: e.message };
       throw e;
