@@ -58,3 +58,18 @@ export async function createBookableDoctor(prisma: PrismaService) {
     },
   };
 }
+
+/** The first day at least `daysOut` ahead that the clinic can be booked on: weekends and the
+ * database's public holidays are refused by the API (a fixed offset lands on 25 December sooner
+ * or later). */
+export async function futureOpenSlot(prisma: PrismaService, hour: number, daysOut: number): Promise<Date> {
+  const holidays = await prisma.publicHoliday.findMany();
+  const d = new Date();
+  d.setDate(d.getDate() + daysOut);
+  d.setHours(hour, 0, 0, 0);
+  const closed = () =>
+    d.getDay() === 0 || d.getDay() === 6 ||
+    holidays.some((h) => h.date.getUTCMonth() === d.getUTCMonth() && h.date.getUTCDate() === d.getUTCDate() && (h.recurring || h.date.getUTCFullYear() === d.getUTCFullYear()));
+  while (closed()) d.setDate(d.getDate() + 1);
+  return d;
+}
