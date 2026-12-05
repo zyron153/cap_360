@@ -5,7 +5,9 @@
 
 ## Done
 
-- **e-Fatura pelo Techplace — passagem à API por token, 2026-12-04. Em `master`.** A integração usa agora
+- **e-Fatura pelo Techplace — passagem à API por token, 2026-12-04. Em `master` e em staging (`93b4577`, 2026-12-04), com o transporte ainda desligado
+  (`EFATURA_PROVIDER` por definir): o contentor da API tem o token e o Techplace aceita-o. No caminho, os testes de
+  integração das marcações passaram a saltar feriados (o de renovação caía em 25 de dezembro e travou o primeiro deploy).** A integração usa agora
   `/integracao/*` com o token da empresa (`TECHPLACE_TOKEN`): FR e TV, reenvio automático seguro (`numero_externo` = ID da
   submissão), artigos registados na primeira fatura; saíram as definições de utilizador, entidade, tipos, condição e unidade.
   O desconto do plano de saúde é repartido pelos preços das linhas (a confirmar com o contabilista). Teste real: **FR2026-1**

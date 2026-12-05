@@ -1,7 +1,7 @@
 # M6b — e-Fatura through Techplace (api.techplace.cv)
 
-> Status: **moved to Techplace's integration API (`/integracao/*`) 2026-12-04; not deployed, and no sale issued
-> from the CAP360 screens through it yet.** Off by default: the API keeps using the DNRE-direct transport
+> Status: **moved to Techplace's integration API (`/integracao/*`) and deployed to staging 2026-12-04 with the
+> transport still off; no sale issued from the CAP360 screens through it yet.** Off by default: the API keeps using the DNRE-direct transport
 > ([M6a](M6a-efatura-direct-integration.md)) unless `EFATURA_PROVIDER=techplace`. The DNRE-direct code is deleted
 > only after Gate B below.
 > Source: Techplace's public docs (https://api.techplace.cv, updated 2026-12-02).

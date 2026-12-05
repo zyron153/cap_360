@@ -130,7 +130,8 @@ See `PERFORMANCE_UPGRADES.md` for the full list.
     "Testar ligação", tests (mapper, client, service)
   - [x] Live test (2026-12-04): test Fatura-Recibo FR2026-1 issued with the company token, read back, resend not duplicated
   - [ ] Check FR2026-1 in Ilhapay (visible? "Doc. Fiscais Eletrónico" sent to DNRE?)
-  - [ ] Deploy, set `EFATURA_PROVIDER=techplace` on staging (token already in its `.env.prod`), and issue one
+  - [x] Deployed to staging 2026-12-04 (`93b4577`); the API container has the token and Techplace accepts it
+  - [ ] Set `EFATURA_PROVIDER=techplace` on staging, fill in the Techplace card, and issue one
     Fatura-Recibo and one Talão from the CAP360 screens — real documents in the real company. Verifies `/produto`,
     a Talão without customer and a UUID `numero_externo`
   - [ ] Accountant: net line prices instead of a discount line for health plans; a late send is dated the day it is sent
