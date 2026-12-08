@@ -213,7 +213,7 @@ We propose developing **Mais Saúde 360**, a cloud-based, Portuguese-language He
 
 ### 4.7 M7 – Clinical Records (EMR-lite)
 - Consultation note editor with SOAP format template (Subjective, Objective, Assessment, Plan)
-- Diagnosis coding (ICD-10) with Portuguese descriptions
+- Diagnosis coding (CID-11) with Portuguese descriptions (European Portuguese required before production)
 - Prescription generation with drug, dosage, and duration fields
 - Referral creation: to another Mais Saúde specialty or external provider
 - Access control: only assigned doctor sees clinical notes; admin sees billing only

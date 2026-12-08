@@ -5,8 +5,10 @@ import type { Prisma, EFaturaStatus } from "@cap/database";
 import { PrismaService } from "../../prisma/prisma.service";
 import { EncryptionService } from "../../common/services/encryption.service";
 import { cvParts } from "../../common/cabo-verde-time";
-import { EFaturaConfigService, type ReadyConfig } from "./efatura-config.service";
+import { EFaturaConfigService, efaturaProvider, type ReadyConfig, type TechplaceConfig } from "./efatura-config.service";
 import { EFaturaClientService } from "./efatura-client.service";
+import { TechplaceClientService, type TpSale } from "./techplace/techplace-client.service";
+import { pickMethod, toIssueBody, type TpLine } from "./techplace/techplace-mapper";
 import { EFaturaError, clip } from "./efatura.errors";
 import { buildDfeXml, buildEventXml, normText } from "./dfe/dfe-xml";
 import { signXml } from "./dfe/dfe-signer";
@@ -20,15 +22,18 @@ const MAX_ATTEMPTS = 3;
 /** The platform only accepts online documents issued within 24h of its clock — stop well before that. */
 const STALE_MS = 20 * 3_600_000;
 /** Waiting for something outside the queue (payment, NIF, the primary document). */
-const PARKED = ["AWAITING_PAYMENT", "AWAITING_PRIMARY", "NEEDS_NIF"];
+const PARKED = ["AWAITING_PAYMENT", "AWAITING_PRIMARY", "NEEDS_NIF", "TECHPLACE_UNSUPPORTED"];
 const SWEEP_EVERY_MS = 60_000;
+/** Techplace rows that wait for a human: the sale exists there with a wrong total. The admin's
+ * "Retentar" clears the code and is the only way back into the queue. */
+const NO_AUTO_RETRY = ["TECHPLACE_TOTAL_MISMATCH"];
 
 type Tx = Prisma.TransactionClient;
 
 /** Everything about a submission that is safe to show (never the encrypted signed XML). */
 const PUBLIC_FIELDS = {
   id: true, invoiceId: true, purpose: true, paymentId: true, status: true, documentTypeCode: true,
-  year: true, ledCode: true, serie: true, documentNumber: true, iud: true, issuedAt: true, reason: true,
+  year: true, ledCode: true, serie: true, documentNumber: true, iud: true, externalCode: true, issuedAt: true, reason: true,
   errorCode: true, errorMessage: true, retryCount: true, submittedAt: true, acceptedAt: true,
   createdAt: true, updatedAt: true,
 } as const;
@@ -38,7 +43,7 @@ type Sub = Prisma.EFaturaSubmissionGetPayload<{
     invoice: {
       include: {
         patient: { select: { fullName: true; nif: true } };
-        items: { include: { service: { select: { code: true; name: true } } } };
+        items: { include: { service: { select: { id: true; code: true; name: true; price: true; techplaceProductId: true } } } };
         payments: true;
       };
     };
@@ -62,7 +67,8 @@ export class EFaturaService {
     private readonly config: EFaturaConfigService,
     private readonly client: EFaturaClientService,
     private readonly encryption: EncryptionService,
-    @InjectQueue("efatura") private readonly queue: Queue
+    @InjectQueue("efatura") private readonly queue: Queue,
+    private readonly techplace: TechplaceClientService
   ) {}
 
   // ── Scheduling (used by billing) ───────────────────────────────────────────
@@ -135,19 +141,14 @@ export class EFaturaService {
 
     try {
       const sub = await this.load(id);
+      if (efaturaProvider() === "techplace") return await this.processTechplace(sub);
       const resolved = await this.config.resolve();
       if (!resolved.enabled) return void (await this.park(id, "DISABLED", "Integração e-Fatura desativada"));
       if (!resolved.ok) throw new EFaturaError("NOT_CONFIGURED", `Configuração incompleta: ${resolved.missing.join("; ")}`, false);
       const cfg = resolved.config;
 
       const outcome = await this.prepareIfNeeded(sub, cfg);
-      if (outcome.kind === "skip") {
-        return void (await this.prisma.eFaturaSubmission.update({
-          where: { id },
-          data: { status: outcome.status, errorCode: null, errorMessage: outcome.message ? clip(outcome.message) : null },
-        }));
-      }
-      if (outcome.kind === "wait") return void (await this.park(id, outcome.code, outcome.message));
+      if (await this.settle(id, outcome)) return;
 
       await this.send(await this.load(id), cfg);
     } catch (e) {
@@ -159,7 +160,7 @@ export class EFaturaService {
   /** Re-queues anything that fell through the cracks: lost jobs, crashed workers, and failed
    * attempts whose back-off has elapsed (1, 2, 4 … 60 minutes). */
   async sweep(): Promise<number> {
-    const resolved = await this.config.resolve();
+    const resolved = efaturaProvider() === "techplace" ? await this.config.resolveTechplace() : await this.config.resolve();
     if (!resolved.enabled || !resolved.ok) return 0;
     const now = Date.now();
     const live = resolved.config.goLiveAt;
@@ -174,6 +175,7 @@ export class EFaturaService {
     });
     let n = 0;
     for (const r of rows) {
+      if (r.errorCode && NO_AUTO_RETRY.includes(r.errorCode)) continue;
       const age = now - r.updatedAt.getTime();
       const parked = r.status === "pending" && r.errorCode != null && PARKED.includes(r.errorCode);
       const due =
@@ -209,7 +211,12 @@ export class EFaturaService {
     const toCancel = subs.filter((s) => open.includes(s.status) && s.id !== primary.id).map((s) => s.id);
 
     // Reported to DNRE (or possibly so: a send whose answer was lost) → the platform must be told.
-    const maybeLive = primary.status === "accepted" || (primary.status === "error" && primary.submittedAt != null && primary.iud != null);
+    // A sale ever sent to Techplace may exist there until a lookup says otherwise (issueTechplace).
+    const sentToTechplace = efaturaProvider() === "techplace" && primary.submittedAt != null && (primary.status === "error" || primary.status === "pending");
+    const maybeLive =
+      primary.status === "accepted" ||
+      sentToTechplace ||
+      (primary.status === "error" && primary.submittedAt != null && (primary.iud != null || primary.externalId != null));
     if (!maybeLive) {
       await tx.eFaturaSubmission.updateMany({ where: { id: { in: [primary.id, ...toCancel] } }, data: { status: "cancelled" } });
       return [];
@@ -231,7 +238,7 @@ export class EFaturaService {
         invoice: {
           include: {
             patient: { select: { fullName: true, nif: true } },
-            items: { include: { service: { select: { code: true, name: true } } } },
+            items: { include: { service: { select: { id: true, code: true, name: true, price: true, techplaceProductId: true } } } },
             payments: true,
           },
         },
@@ -411,7 +418,7 @@ export class EFaturaService {
       if (settled) {
         await tx.eFaturaSubmission.updateMany({
           where: { invoiceId: inv.id, purpose: "receipt", status: { in: ["pending", "error"] } },
-          data: { status: "not_required" },
+          data: { status: "not_required", errorCode: null, errorMessage: null },
         });
       }
     });
@@ -602,5 +609,169 @@ export class EFaturaService {
       select: { id: true },
     });
     for (const r of waiting) await this.enqueue(r.id);
+  }
+
+  // ── Techplace transport ─────────────────────────────────────────────────────
+  // Techplace signs and reports to DNRE for us, so there is no XML, number or certificate here:
+  // CAP only hands over a fully paid sale (Fatura-Recibo / Talão de Venda) and records the sale's
+  // number. What its API cannot do (receipts, credit notes, voids — and so unpaid Faturas) is
+  // parked as TECHPLACE_UNSUPPORTED for a human — never failed silently. See M6b.
+
+  /** Applies a skip/wait decision; true = the submission is settled and nothing is sent. */
+  private async settle(id: string, outcome: Outcome): Promise<boolean> {
+    if (outcome.kind === "skip") {
+      await this.prisma.eFaturaSubmission.update({
+        where: { id },
+        data: { status: outcome.status, errorCode: null, errorMessage: outcome.message ? clip(outcome.message) : null },
+      });
+      return true;
+    }
+    if (outcome.kind === "wait") {
+      await this.park(id, outcome.code, outcome.message);
+      return true;
+    }
+    return false;
+  }
+
+  private async processTechplace(sub: Sub): Promise<void> {
+    // A wrong total waits for a human; only "Retentar" (which clears the code) re-enters.
+    if (sub.errorCode && NO_AUTO_RETRY.includes(sub.errorCode)) {
+      return void (await this.prisma.eFaturaSubmission.update({ where: { id: sub.id }, data: { status: "error" } }));
+    }
+    const resolved = await this.config.resolveTechplace();
+    if (!resolved.enabled) return void (await this.park(sub.id, "DISABLED", "Integração e-Fatura desativada"));
+    if (!resolved.ok) throw new EFaturaError("NOT_CONFIGURED", `Configuração incompleta: ${resolved.missing.join("; ")}`, false);
+
+    if (sub.purpose === "issue") return this.issueTechplace(sub, resolved.config);
+    const unsupported: Outcome = { kind: "wait", code: "TECHPLACE_UNSUPPORTED", message: "O Techplace ainda não suporta este documento: trate-o no Techplace" };
+    if (sub.purpose === "receipt") return void (await this.settle(sub.id, this.receiptOutcome(sub, unsupported)));
+    // nothing to void when the original turned out never to have reached Techplace
+    await this.settle(sub.id, sub.references?.status === "cancelled" ? { kind: "skip", status: "cancelled" } : unsupported);
+  }
+
+  /** A payment already covered by a Fatura-Recibo / Talão needs no receipt; any other is unsupported. */
+  private receiptOutcome(sub: Sub, unsupported: Outcome): Outcome {
+    const primary = sub.references;
+    if (!primary || !sub.payment) return { kind: "skip", status: "not_required", message: "Recibo sem documento de origem" };
+    if (primary.status === "cancelled") return { kind: "skip", status: "cancelled" };
+    const settled = primary.documentTypeCode === DOC_TYPE_CODE.invoice_receipt || primary.documentTypeCode === DOC_TYPE_CODE.sales_receipt;
+    return primary.status === "not_required" || settled ? { kind: "skip", status: "not_required", message: "O pagamento já consta da fatura-recibo" } : unsupported;
+  }
+
+  private async issueTechplace(sub: Sub, cfg: TechplaceConfig): Promise<void> {
+    const inv = sub.invoice;
+    const totalCents = toCents(inv.total);
+    // The sale already exists there (its total was wrong and an admin fixed it): only re-read it.
+    if (sub.externalId) {
+      const sale = await this.techplace.findSale(sub.id);
+      if (!sale) throw new EFaturaError("TECHPLACE_SALE_MISSING", "A venda já não existe no Techplace: confirme no Techplace", false);
+      return this.finishTechplace(sub, sale, totalCents);
+    }
+    if (inv.status === "cancelled") {
+      // sent before the invoice was cancelled: the answer may have been lost, so ask
+      const sale = sub.submittedAt ? await this.techplace.findSale(sub.id) : null;
+      if (sale) return this.finishTechplace(sub, sale, totalCents);
+      return void (await this.settle(sub.id, { kind: "skip", status: "cancelled" }));
+    }
+    if (inv.status === "draft") return void (await this.park(sub.id, "AWAITING_PAYMENT", "A fatura ainda é um rascunho"));
+    if (cfg.goLiveAt && inv.issuedAt && inv.issuedAt < cfg.goLiveAt) {
+      return void (await this.settle(sub.id, { kind: "skip", status: "not_required", message: "Fatura emitida antes da data de arranque da e-Fatura" }));
+    }
+
+    const now = new Date();
+    const items = this.items(sub);
+    const itemsCents = items.reduce((s, i) => s + i.totalCents, 0);
+    if (itemsCents !== totalCents) {
+      throw new EFaturaError("TOTAL_MISMATCH", `A soma das linhas (${fmtCents(itemsCents)}) difere do total da fatura (${fmtCents(totalCents)})`, false);
+    }
+    // The day of the last payment, not today: a retry after midnight must still see the invoice as
+    // paid. Techplace takes no sale date, so a late send is recorded on the day it is sent (M6b).
+    const paidDay = cvParts(new Date(Math.max(0, ...inv.payments.map((p) => p.paidAt.getTime())))).date;
+    const sameDay = inv.payments.filter((p) => cvParts(p.paidAt).date === paidDay);
+    const paidSameDayCents = sameDay.reduce((s, p) => s + toCents(p.amount), 0);
+    const nif = this.nifOf(sub);
+    const decision = chooseDocument({ totalCents, paidSameDayCents, hasNif: !!nif });
+    if ("wait" in decision) {
+      return void (await this.settle(
+        sub.id,
+        decision.wait === "NOTHING_TO_REPORT" ? { kind: "skip", status: "not_required", message: decision.message } : { kind: "wait", code: decision.wait, message: decision.message }
+      ));
+    }
+    // Techplace takes an unpaid Fatura, but not the receipts that would settle it: wait for payment.
+    if (decision.kind === "invoice") {
+      return void (await this.park(sub.id, "TECHPLACE_UNSUPPORTED", "Fatura por pagar: só é comunicada quando paga na totalidade"));
+    }
+    const kind = decision.kind;
+    const methodId = pickMethod(sameDay.map((p) => ({ amountCents: toCents(p.amount), method: p.method })), cfg.methods);
+
+    let customer: { nif: string; nome: string } | undefined;
+    if (kind === "invoice_receipt" && nif) {
+      const nome = normText(inv.patient.fullName ?? "").slice(0, 150);
+      if (nome.length < 3) throw new EFaturaError("BAD_RECEIVER_NAME", "O nome do paciente é demasiado curto para a fatura", false);
+      customer = { nif, nome };
+    }
+
+    const lines: TpLine[] = [];
+    let discountCents = 0;
+    const known = new Map<string, TpLine["article"]>();
+    for (const it of inv.items) {
+      const cents = toCents(it.total);
+      if (cents < 0) {
+        discountCents -= cents;
+        continue;
+      }
+      lines.push({ article: await this.techplaceArticle(it.service, cfg, known), quantity: it.quantity, totalCents: cents });
+    }
+
+    const body = toIssueBody({ kind, numeroExterno: sub.id, invoiceNumber: inv.invoiceNumber, customer, lines, discountCents, methodId });
+    // submittedAt is the mark that the sale may exist in Techplace, whatever happens next
+    await this.prisma.eFaturaSubmission.update({
+      where: { id: sub.id },
+      data: { documentTypeCode: DOC_TYPE_CODE[kind], issuedAt: now, submittedAt: now, retryCount: { increment: 1 }, errorCode: null, errorMessage: null },
+    });
+    const r = await this.techplace.issue(body);
+    if (!r.ok) {
+      this.logger.warn(`Submission ${sub.id} refused by Techplace: ${r.code}`);
+      await this.prisma.eFaturaSubmission.update({ where: { id: sub.id }, data: { status: "rejected", errorCode: r.code.slice(0, 50), errorMessage: clip(r.message) } });
+      return;
+    }
+    await this.finishTechplace(sub, r.data, totalCents);
+  }
+
+  /** The sale exists in Techplace: keep its number, then confirm it recorded our total. */
+  private async finishTechplace(sub: Sub, sale: TpSale, totalCents: number): Promise<void> {
+    await this.prisma.eFaturaSubmission.update({ where: { id: sub.id }, data: { externalId: sale.id, externalCode: sale.numero.slice(0, 50) } });
+    // Paid in full → the sale already covers every payment: receipt rows are redundant.
+    await this.prisma.eFaturaSubmission.updateMany({ where: { invoiceId: sub.invoiceId, purpose: "receipt", status: { in: ["pending", "error"] } }, data: { status: "not_required", errorCode: null, errorMessage: null } });
+    if (toCents(sale.total) !== totalCents) {
+      throw new EFaturaError(
+        "TECHPLACE_TOTAL_MISMATCH",
+        `O total no Techplace (${fmtCents(toCents(sale.total))}) difere do da fatura (${fmtCents(totalCents)}): corrija a venda no Techplace e carregue em Retentar`,
+        false
+      );
+    }
+    await this.prisma.eFaturaSubmission.update({ where: { id: sub.id }, data: { status: "accepted", acceptedAt: new Date(), errorCode: null, errorMessage: null } });
+  }
+
+  /** The article behind an invoice line: registered the first time a Service is invoiced. */
+  private async techplaceArticle(svc: Sub["invoice"]["items"][number]["service"], cfg: TechplaceConfig, known: Map<string, TpLine["article"]>): Promise<TpLine["article"]> {
+    if (!svc) {
+      if (cfg.fallbackProductId) return { produto_id: cfg.fallbackProductId };
+      throw new EFaturaError("TECHPLACE_NO_PRODUCT", "Linha sem serviço: defina o artigo genérico do Techplace (Configurações → e-Fatura)", false);
+    }
+    const have = svc.techplaceProductId ? { produto_id: svc.techplaceProductId } : known.get(svc.id);
+    if (have) return have;
+    const r = await this.techplace.registerProduct({ nome: normText(svc.name).slice(0, 150), preco: Number(svc.price), iva_id: cfg.ivaId, tipo: "servico", codigo_externo: svc.code });
+    let article: TpLine["article"];
+    if (r.ok) {
+      await this.prisma.service.updateMany({ where: { id: svc.id, techplaceProductId: null }, data: { techplaceProductId: r.data.id } });
+      article = { produto_id: r.data.id };
+    } else if (r.code === "DUPLICATE_ENTRY") {
+      article = { codigo_externo: svc.code }; // already there (e.g. registered from another environment)
+    } else {
+      throw new EFaturaError(r.code, r.message, false);
+    }
+    known.set(svc.id, article);
+    return article;
   }
 }

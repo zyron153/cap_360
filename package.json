@@ -24,7 +24,21 @@
   },
   "pnpm": {
     "overrides": {
-      "multer": ">=2.3.0"
+      "multer": ">=2.5.0 <3",
+      "proxy-addr": ">=2.0.8 <3",
+      "lodash": ">=4.17.24 <5",
+      "ws@^8": ">=8.21.0 <9",
+      "brace-expansion@^5": ">=5.0.11 <6",
+      "fast-uri": ">=3.1.7 <4",
+      "socket.io-parser": ">=4.2.7 <5",
+      "engine.io": ">=6.6.10 <7",
+      "browserslist": ">=4.28.7 <5",
+      "node-forge": ">=1.4.1 <2",
+      "source-map-js": ">=1.2.2 <2",
+      "body-parser@^1": ">=1.20.9 <2",
+      "postcss": ">=8.5.18 <9",
+      "sharp": ">=0.35.5 <0.36",
+      "deepmerge-ts": ">=8.0.0 <9"
     }
   }
 }

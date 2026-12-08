@@ -12,7 +12,7 @@ import type { Redis } from "ioredis";
 import { REDIS_CLIENT } from "../../common/redis/redis.module";
 import { PrismaService } from "../../prisma/prisma.service";
 import { Prisma } from "@cap/database";
-import { AppointmentsRepository } from "./appointments.repository";
+import { AppointmentsRepository, FINAL_NOTE_INCLUDE, withHasRecord } from "./appointments.repository";
 import { AppointmentsGateway } from "./appointments.gateway";
 import { BillingService } from "../billing/billing.service";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -40,7 +40,8 @@ const SLOT_LOCK_TTL_MS = 30_000;
 const VALID_STATUS_TRANSITIONS: Record<string, string[]> = {
   pending: ["confirmed", "cancelled"],
   confirmed: ["checked_in", "completed", "no_show", "cancelled"],
-  checked_in: ["completed", "no_show", "cancelled"],
+  checked_in: ["in_progress", "completed", "no_show", "cancelled"],
+  in_progress: ["completed", "cancelled"],
   completed: [],
   cancelled: [],
   no_show: [],
@@ -436,7 +437,7 @@ export class AppointmentsService {
   }
 
   async findCalendar(query: AppointmentCalendarQuery) {
-    return this.repo.findMany({
+    const rows = await this.repo.findMany({
       where: {
         deletedAt: null,
         scheduledAt: {
@@ -450,12 +451,16 @@ export class AppointmentsService {
         patient: { select: { id: true, fullName: true } },
         staff: { select: { id: true, fullName: true } },
         service: { select: { id: true, name: true, durationMinutes: true } },
+        ...FINAL_NOTE_INCLUDE,
       },
       orderBy: { scheduledAt: "asc" },
     });
+    return rows.map(withHasRecord);
   }
 
-  async updateStatus(id: string, dto: UpdateAppointmentStatusDto) {
+  /** `actorId` is the staff member making the change (absent for system callers such as the WhatsApp
+   * reply handler); it is recorded on check-in and completion — see Appointment.checkedInByStaffId. */
+  async updateStatus(id: string, dto: UpdateAppointmentStatusDto, actorId?: string, isAdmin = false) {
     const appointment = await this.repo.findById(id);
     if (!appointment) throw new NotFoundException(`Appointment ${id} not found`);
 
@@ -466,12 +471,22 @@ export class AppointmentsService {
       );
     }
 
+    // No registo, no conclusion, from any status. Admin is the escape hatch for a forgotten note.
+    if (dto.status === "completed" && !appointment.hasRecord && !isAdmin) {
+      throw new BadRequestException("Não é possível concluir a consulta antes de o registo clínico estar finalizado.");
+    }
+
     const data: Record<string, unknown> = { status: dto.status };
     if (dto.cancellationReason)
       data.cancellationReason = dto.cancellationReason;
-    if (dto.status === "checked_in") data.checkedInAt = new Date();
+    if (dto.status === "checked_in") {
+      data.checkedInAt = new Date();
+      if (actorId) data.checkedInByStaffId = actorId;
+    }
+    if (dto.status === "in_progress") data.startedAt = new Date();
     if (dto.status === "completed") {
       data.completedAt = new Date();
+      if (actorId) data.completedByStaffId = actorId;
       // The actual time spent, as confirmed at completion — kept even when the service's
       // standard duration is unknown, since it's still the correct record of what happened.
       if (dto.durationMinutes) data.durationMinutes = dto.durationMinutes;

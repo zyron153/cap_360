@@ -139,12 +139,20 @@ Response 201: Waitlist entry
 
 ### PATCH `/appointments/:id/status`
 ```
-Body: { "status": "confirmed | checked_in | completed | cancelled | no_show",
+Body: { "status": "confirmed | checked_in | in_progress | completed | cancelled | no_show",
   "cancellationReason": "string (optional)", "durationMinutes": "1-600 (optional)" }
 Response 200: Updated appointment (plus "invoiceWarning": string, only present if the auto-draft
               invoice below failed). Marking "completed" auto-creates a draft invoice for the service.
-Response 400: requested status isn't a valid transition from the appointment's current status
+Response 400: requested status isn't a valid transition from the appointment's current status, or "completed"
+              without a finalized clinical note (non-admin)
+Response 403: `checked_in` by anyone but reception/admin, or `in_progress` by anyone but a doctor/admin
 ```
+**"Em curso" (2026-10-14).** Reception checks the patient in (`checked_in`); the doctor then starts the consultation
+(`checked_in → in_progress`, stamps `startedAt`) and concludes it (`in_progress → completed`). `in_progress` may only
+be completed or cancelled.
+**Registo before conclusion (2026-12-01).** `completed` returns 400 from any status unless a **finalized** clinical note
+is linked to the appointment (a draft doesn't count); admin may conclude without one. `GET /appointments` and
+`GET /appointments/:id` expose this as `hasRecord: boolean` (never the note itself).
 `durationMinutes` is the actual time spent, confirmed when marking "completed" — it's written onto
 the appointment and, when the service has a known standard duration, scales the auto-created draft
 invoice's price: `unitPrice = (durationMinutes / service.durationMinutes) * service.price`. Omit it
@@ -279,7 +287,8 @@ Response 200: Invoice incl. items, payments, patient { fullName, nif } (nif decr
 
 #### GET `/invoices/:id/receipt`
 ```
-Response 200: { "url": "signed R2 URL, or a placeholder URL if R2 isn't configured" }
+Response 200: application/pdf (attachment, recibo-<invoiceNumber>.pdf), generated per request
+Response 400: invoice has no payment yet (amountPaid = 0)
 ```
 
 #### POST `/invoices`
@@ -370,11 +379,14 @@ DELETE /efatura/certificate
 POST   /efatura/oauth/authorize      — { url }: where to send the browser for the taxpayer's consent (Authorization Code + PKCE)
 GET    /efatura/oauth/callback       — DNRE redirects here (the Redirect URI registered in the PE); sends the admin on to /settings
 POST   /efatura/oauth/disconnect
+POST   /efatura/techplace/test       — Techplace transport: { empresa, iva[], metodos[] } for the server's TECHPLACE_TOKEN, or { error }
 ```
 
+With `EFATURA_PROVIDER=techplace` (see `modules/M6b-efatura-techplace.md`) the certificate and OAuth routes are
+unused, `config` reports `provider: "techplace"`, and a retry re-sends under the same `numero_externo`.
+
 There is still no standalone `POST /invoices/:id/issue` and no `GET /invoices/:id/pdf` — a receipt
-PDF is generated lazily by `GET /invoices/:id/receipt` and uploaded to R2 (or a placeholder URL if
-R2 isn't configured), not issued as a separate workflow step. A `draft` invoice now gets issued
+PDF is generated per request by `GET /invoices/:id/receipt` and streamed back (no R2), not issued as a separate workflow step. A `draft` invoice now gets issued
 implicitly, as a side effect of its first payment (see `POST /invoices/:id/payments` above) rather
 than through any dedicated issue action.
 
@@ -508,7 +520,7 @@ DELETE /services/:id       roles: admin
 **Controller roles (default):** admin, receptionist, doctor, nurse
 
 ```
-GET    /staff/me                                    — resolves the caller's own staff record from the session
+GET    /staff/me                                    — resolves the caller's own staff record from the session; roles: all 6 StaffRole values (the web derives the user's role from it)
 PATCH  /staff/me/password                           — change own password; body: { currentPassword, newPassword }; roles: all 6 StaffRole values, overriding the controller default below; 400 if newPassword === currentPassword
 GET    /staff                                       — active staff list
 GET    /staff/:id
@@ -612,7 +624,7 @@ Response 201: the created Appointment (patient found-or-created by phone; consen
 
 ### `/settings` — roles: admin, receptionist, doctor, nurse (mutations narrower, see below)
 ```
-GET   /settings                                                 — all settings keyed by name
+GET   /settings                         roles: all 6 StaffRole values — all settings keyed by name (secrets masked, e-Fatura excluded)
 PATCH /settings/clinic              roles: admin, receptionist  — validated; only an admin may change `name` and `nif` (they are the emitter of every fiscal document)
 PATCH /settings/notifications       roles: admin, receptionist  — feature toggles (wa_confirm, wa_cancel, wa_reminder, email_daily, email_overdue)
 PATCH /settings/access-control      roles: admin
@@ -702,6 +714,23 @@ Message bodies are AES-256-GCM encrypted at rest. Socket.io namespace `/whatsapp
 `whatsapp:updated {conversationId}` (id only — no content over the unauthenticated socket).
 
 ---
+
+## 12c. CID-11 search & note diagnoses
+
+### GET `/icd/status` — roles: admin, doctor
+`{ enabled }` — the release gate. Off in a production build unless `CID11_ENABLED=true`. While off, `GET /icd` is a 404
+and a note write that adds a new code is a 400 (codes already on the note still save).
+
+### GET `/icd?q=&all=` — roles: admin, doctor
+`q` 2–80 characters (name, code or acronym); `all=true` searches every chapter, otherwise text matches are limited to
+chapter 06. Returns at most 20 `{ code, title, chapter, uri, release }`.
+
+### `diagnoses` on clinical notes
+`POST /patients/:patientId/clinical-notes` and `PATCH /clinical-notes/:id` accept
+`diagnoses: [{ code, role: "principal"|"secondary", certainty: "provisional"|"confirmed" }]` — at most 10, no
+duplicates, exactly one principal when non-empty; an unknown code is a 400. Omitted leaves them alone, `[]` clears
+them. Every note returned carries `diagnoses: [{ code, title, uri, release, role, certainty }]`. A `PATCH` that omits
+`riskLevel` leaves it unchanged (it used to reset it to `none`).
 
 ## 13. Not implemented
 

@@ -716,6 +716,73 @@ describe("AppointmentsService", () => {
     });
   });
 
+  describe("updateStatus — who moved the patient into treatment", () => {
+    beforeEach(() => {
+      repo.update.mockResolvedValue({ id: "appt-1" });
+      billingMock.createDraft.mockResolvedValue({});
+      healthPlansMock.recordSessionUsage.mockResolvedValue(null);
+      repo.findById.mockResolvedValue({
+        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1", hasRecord: true,
+        patient: { id: "p1" }, service: { id: "s1", name: "Consulta Geral", price: "1500" },
+      });
+    });
+
+    it("records who checked the patient in", async () => {
+      await service.updateStatus("appt-1", { status: "checked_in" }, "staff-7");
+      const data = repo.update.mock.calls[0][1];
+      expect(data).toMatchObject({ status: "checked_in", checkedInByStaffId: "staff-7" });
+      expect(data).not.toHaveProperty("completedByStaffId");
+    });
+
+    it("records who completed the appointment", async () => {
+      await service.updateStatus("appt-1", { status: "completed" }, "staff-7");
+      const data = repo.update.mock.calls[0][1];
+      expect(data).toMatchObject({ status: "completed", completedByStaffId: "staff-7" });
+      expect(data).not.toHaveProperty("checkedInByStaffId");
+    });
+
+    it("leaves the actor unrecorded for a system caller (e.g. the WhatsApp reply handler) and for other statuses", async () => {
+      await service.updateStatus("appt-1", { status: "checked_in" });
+      expect(repo.update.mock.calls[0][1]).not.toHaveProperty("checkedInByStaffId");
+
+      await service.updateStatus("appt-1", { status: "no_show" }, "staff-7"); // a valid move out of "confirmed" that isn't a treatment status
+      expect(repo.update.mock.calls[1][1]).not.toHaveProperty("checkedInByStaffId");
+      expect(repo.update.mock.calls[1][1]).not.toHaveProperty("completedByStaffId");
+    });
+  });
+
+  describe("updateStatus — Em curso", () => {
+    beforeEach(() => {
+      repo.update.mockResolvedValue({ id: "appt-1" });
+      billingMock.createDraft.mockResolvedValue({});
+      healthPlansMock.recordSessionUsage.mockResolvedValue(null);
+    });
+    const at = (status: string) =>
+      repo.findById.mockResolvedValue({
+        id: "appt-1", status, patientId: "p1", serviceId: "s1", hasRecord: true,
+        patient: { id: "p1" }, service: { id: "s1", name: "Consulta Geral", price: "1500" },
+      });
+
+    it("starts a checked-in appointment and stamps startedAt, without touching the check-in actor", async () => {
+      at("checked_in");
+      await service.updateStatus("appt-1", { status: "in_progress" }, "doc-1");
+      const data = repo.update.mock.calls[0][1];
+      expect(data.status).toBe("in_progress");
+      expect(data.startedAt).toBeInstanceOf(Date);
+      expect(data).not.toHaveProperty("checkedInByStaffId");
+    });
+
+    it("can only be started from checked_in, and can be completed from in_progress", async () => {
+      for (const from of ["pending", "confirmed", "completed", "cancelled", "no_show"]) {
+        at(from);
+        await expect(service.updateStatus("appt-1", { status: "in_progress" })).rejects.toThrow(/Cannot change status/);
+      }
+      at("in_progress");
+      await service.updateStatus("appt-1", { status: "completed" }, "doc-1");
+      expect(repo.update.mock.calls[0][1]).toMatchObject({ status: "completed", completedByStaffId: "doc-1" });
+    });
+  });
+
   describe("updateStatus — completion side-effects", () => {
     beforeEach(() => {
       repo.update.mockResolvedValue({ id: "appt-1", status: "completed" });
@@ -725,7 +792,7 @@ describe("AppointmentsService", () => {
 
     it("creates a billing draft for a service with a real price", async () => {
       repo.findById.mockResolvedValue({
-        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1",
+        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1", hasRecord: true,
         patient: { id: "p1" },
         service: { id: "s1", name: "Consulta Geral", price: "1500" },
       });
@@ -737,7 +804,7 @@ describe("AppointmentsService", () => {
 
     it("scales the draft's price when a confirmed duration and standard duration are both known", async () => {
       repo.findById.mockResolvedValue({
-        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1",
+        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1", hasRecord: true,
         patient: { id: "p1" },
         service: { id: "s1", name: "Consulta Geral", price: "1500", durationMinutes: 30 },
       });
@@ -754,7 +821,7 @@ describe("AppointmentsService", () => {
 
     it("falls back to the flat catalogue price when the service has no standard duration", async () => {
       repo.findById.mockResolvedValue({
-        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1",
+        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1", hasRecord: true,
         patient: { id: "p1" },
         service: { id: "s1", name: "Consulta Geral", price: "1500" },
       });
@@ -766,7 +833,7 @@ describe("AppointmentsService", () => {
 
     it("skips the billing draft for a zero-price service", async () => {
       repo.findById.mockResolvedValue({
-        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1",
+        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1", hasRecord: true,
         patient: { id: "p1" },
         service: { id: "s1", name: "Consulta Gratuita", price: "0" },
       });
@@ -776,7 +843,7 @@ describe("AppointmentsService", () => {
 
     it("records session usage for the completed appointment's patient — recordSessionUsage itself no-ops for patients with no active plan", async () => {
       repo.findById.mockResolvedValue({
-        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1",
+        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1", hasRecord: true,
         patient: { id: "p1" },
         service: { id: "s1", name: "Consulta Geral", price: "1500" },
       });
@@ -786,7 +853,7 @@ describe("AppointmentsService", () => {
 
     it("does not let a session-usage failure break the status update", async () => {
       repo.findById.mockResolvedValue({
-        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1",
+        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1", hasRecord: true,
         patient: { id: "p1" },
         service: { id: "s1", name: "Consulta Geral", price: "1500" },
       });
@@ -798,7 +865,7 @@ describe("AppointmentsService", () => {
 
     it("returns an invoiceWarning instead of throwing when the auto-invoice draft fails", async () => {
       repo.findById.mockResolvedValue({
-        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1",
+        id: "appt-1", status: "confirmed", patientId: "p1", serviceId: "s1", hasRecord: true,
         patient: { id: "p1" },
         service: { id: "s1", name: "Consulta Geral", price: "1500" },
       });
@@ -809,6 +876,28 @@ describe("AppointmentsService", () => {
       expect(result).toEqual(
         expect.objectContaining({ id: "appt-1", status: "completed", invoiceWarning: expect.any(String) })
       );
+    });
+  });
+
+  describe("updateStatus — registo before conclusion", () => {
+    const at = (status: string, hasRecord: boolean) => {
+      repo.findById.mockResolvedValue({ id: "appt-1", status, hasRecord, patientId: "p1", serviceId: null, service: null });
+      repo.update.mockResolvedValue({ id: "appt-1" });
+      healthPlansMock.recordSessionUsage.mockResolvedValue(null);
+    };
+
+    it.each(["confirmed", "checked_in", "in_progress"])("refuses to complete from %s without a finalized note", async (from) => {
+      at(from, false);
+      await expect(service.updateStatus("appt-1", { status: "completed" }, "staff-7")).rejects.toThrow(/registo clínico/);
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it("completes once the note is finalized, and for an admin without one", async () => {
+      at("in_progress", true);
+      await service.updateStatus("appt-1", { status: "completed" }, "staff-7");
+      at("in_progress", false);
+      await service.updateStatus("appt-1", { status: "completed" }, "admin-1", true);
+      expect(repo.update).toHaveBeenCalledTimes(2);
     });
   });
 

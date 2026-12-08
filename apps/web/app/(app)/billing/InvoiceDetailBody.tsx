@@ -8,7 +8,7 @@ import { format } from "date-fns";
 import { pt } from "date-fns/locale";
 import { Download, CheckCircle2, Clock, AlertCircle, RefreshCw, Shield, XCircle } from "lucide-react";
 import { RecordPaymentSchema, type RecordPaymentDto, type Invoice, type InvoiceItem, type EFaturaSubmission, type UpdateInvoiceItemDto } from "@cap/types";
-import { EFATURA_META, WAITING_REASON, docLabel, docNumber } from "../../../lib/efatura";
+import { EFATURA_META, WAITING_REASON, docLabel, docNumber, issuedByTechplace, statusLabel } from "../../../lib/efatura";
 
 async function cancelInvoice(id: string, reason: string) {
   const res = await fetch(`/api/invoices/${id}/cancel`, {
@@ -42,10 +42,18 @@ async function recordPayment(id: string, data: RecordPaymentDto) {
   return res.json();
 }
 
-async function getReceiptUrl(id: string) {
+async function downloadReceipt(id: string, invoiceNumber: string) {
   const res = await fetch(`/api/invoices/${id}/receipt`);
-  if (!res.ok) throw new Error("Erro ao obter recibo");
-  return res.json() as Promise<{ url: string }>;
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message ?? "Erro ao obter recibo");
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `recibo-${invoiceNumber}.pdf`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 async function fetchEFaturaDocuments(id: string) {
@@ -83,7 +91,7 @@ function EFaturaDocRow({ doc }: { doc: EFaturaSubmission }) {
         <span className="text-[12px] font-semibold text-dim-900">{docLabel(doc)}</span>
         <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold ${meta.cls}`}>
           <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
-          {meta.label}
+          {statusLabel(doc)}
         </span>
       </div>
       {number && (
@@ -100,7 +108,7 @@ function EFaturaDocRow({ doc }: { doc: EFaturaSubmission }) {
       )}
       {doc.acceptedAt && (
         <div className="flex items-center justify-between">
-          <span className="text-[11px] text-dim-500">Autorizada em</span>
+          <span className="text-[11px] text-dim-500">{issuedByTechplace(doc) ? "Emitida em" : "Autorizada em"}</span>
           <span className="font-mono text-[11px] text-dim-600">{format(new Date(doc.acceptedAt), "d MMM yyyy HH:mm", { locale: pt })}</span>
         </div>
       )}
@@ -324,8 +332,7 @@ export function InvoiceDetailBody({ id }: { id: string }) {
   });
 
   const receiptMutation = useMutation({
-    mutationFn: () => getReceiptUrl(id),
-    onSuccess: ({ url }) => window.open(url, "_blank"),
+    mutationFn: (invoiceNumber: string) => downloadReceipt(id, invoiceNumber),
   });
 
   const [cancelConfirm, setCancelConfirm] = useState(false);
@@ -380,14 +387,18 @@ export function InvoiceDetailBody({ id }: { id: string }) {
           </button>
         )}
         <button
-          onClick={() => receiptMutation.mutate()}
-          disabled={receiptMutation.isPending}
+          onClick={() => receiptMutation.mutate(invoice.invoiceNumber)}
+          disabled={receiptMutation.isPending || Number(invoice.amountPaid) <= 0}
+          title={Number(invoice.amountPaid) <= 0 ? "Disponível depois de registado um pagamento" : undefined}
           className="flex items-center gap-2 border border-dim-200 bg-white hover:bg-dim-50 text-dim-700 text-[13px] font-medium px-4 py-2 rounded-[10px] shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-colors cursor-pointer disabled:opacity-60"
         >
           <Download className="w-3.5 h-3.5" />
           {receiptMutation.isPending ? "A obter…" : "Recibo PDF"}
         </button>
       </div>
+      {receiptMutation.error && (
+        <p className="text-[11px] text-red-600 text-right -mt-3">{(receiptMutation.error as Error).message}</p>
+      )}
 
       {/* Cancel invoice — two-step inline confirmation with a required reason */}
       {cancelConfirm && (
@@ -489,6 +500,7 @@ export function InvoiceDetailBody({ id }: { id: string }) {
 
         {/* Line items */}
         <div className="px-6 py-4">
+          <div className="overflow-x-auto">
           <table className="w-full border-collapse">
             <thead>
               <tr>
@@ -528,6 +540,7 @@ export function InvoiceDetailBody({ id }: { id: string }) {
               </tr>
             </tfoot>
           </table>
+          </div>
         </div>
 
         {/* Payments */}
@@ -567,7 +580,7 @@ export function InvoiceDetailBody({ id }: { id: string }) {
             className="px-6 py-5 border-t border-dim-100"
           >
             <h3 className="font-display text-[14px] font-semibold text-dim-900 mb-4">Registar Pagamento</h3>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[12px] font-semibold text-dim-700 mb-1.5">
                   Valor (CVE) <span className="text-red-500">*</span>

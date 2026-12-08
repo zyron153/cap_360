@@ -11,6 +11,7 @@ import { CurrentUser, type JwtUser } from "../../common/decorators/current-user.
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { EFaturaConfigService } from "./efatura-config.service";
 import { EFaturaAuthService } from "./efatura-auth.service";
+import { TechplaceClientService } from "./techplace/techplace-client.service";
 import { EFaturaError } from "./efatura.errors";
 
 /** Admin-only configuration of the e-Fatura (DNRE) integration. Secrets are write-only: no
@@ -20,7 +21,8 @@ import { EFaturaError } from "./efatura.errors";
 export class EFaturaController {
   constructor(
     private readonly config: EFaturaConfigService,
-    private readonly auth: EFaturaAuthService
+    private readonly auth: EFaturaAuthService,
+    private readonly techplace: TechplaceClientService
   ) {}
 
   @Get("config")
@@ -75,6 +77,19 @@ export class EFaturaController {
       return back("connected");
     } catch (e) {
       return back("error", e instanceof EFaturaError ? e.message : "Não foi possível concluir a autorização");
+    }
+  }
+
+  /** "Testar ligação" (Techplace transport): names the token's company and lists the ids the admin
+   * has to copy into the settings. Needs the token alone, before the form is filled in. */
+  @Post("techplace/test")
+  @HttpCode(HttpStatus.OK)
+  async testTechplace() {
+    try {
+      return await this.techplace.lookups();
+    } catch (e) {
+      if (e instanceof EFaturaError) return { error: e.message };
+      throw e;
     }
   }
 

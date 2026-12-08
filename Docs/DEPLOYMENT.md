@@ -1,6 +1,6 @@
 # CAP 360 — Deployment Guide
 
-> **Version:** 1.1 · **Date:** updated 2026-08-30 against the current implementation
+> **Version:** 1.3 · **Date:** updated 2026-10-03 (VPS live, domain + TLS, `prod` branch, backups); the rest against the implementation of 2026-08-30
 > Covers: local development, staging, and production environments.
 
 > **Implementation status:** local development (docker-compose + `pnpm dev`) is real, with several
@@ -46,18 +46,26 @@ containers. Containers are never published except nginx; service health is read 
 
 | Event | Workflow | What runs |
 |---|---|---|
-| Pull request to `master` / `staging` / `develop` | `ci.yml` | Lint & Typecheck · Unit Tests (incl. migration drift check) · Dependency audit · Docker build check |
-| Push to `master` / `develop` | `ci.yml` | same, minus the Docker check |
+| Pull request to `master` / `staging` | `ci.yml` | Lint & Typecheck · Unit Tests (incl. migration drift check and the API integration specs on a seeded DB) · Dependency audit · Docker build check |
+| Push to `master` | `ci.yml` | same, minus the Docker check |
 | Push to `staging` **or** "Run workflow" | `deploy-staging.yml` | `ci` (calls `ci.yml`) → build + push images → SSH deploy |
 | Push to `prod` **or** "Run workflow" on `prod` | `deploy-production.yml` | `guard` (prod only) → `ci` → build + push → **approval** → SSH deploy with DB backup |
 
 Deploys are gated on CI: `ci.yml` is also a reusable workflow (`workflow_call`) that both deploy
 workflows run first, so a red CI blocks the deploy and a deploy only ever ships a commit that
-passed. A push to `staging` is not in `ci.yml`'s own `push` list because `deploy-staging.yml`
+passed (**except** `Dependency audit`, which is non-blocking on deploys, see §0.6). A push to `staging` is not in `ci.yml`'s own `push` list because `deploy-staging.yml`
 already runs it. Production ships the **`prod`** branch: release with `git push origin master:prod` (fast-forward from a green
 `master`) or "Run workflow" on `prod`. The `guard` job refuses any other ref, the `PRODUCTION` environment only
 allows deployments from `prod`, and its required reviewer approves every run. `prod` is not in `ci.yml`'s own
 `push` list because `deploy-production.yml` already runs it.
+
+> **CID-11 release gate (2026-12-01).** Diagnosis coding is **off in every production build** (staging and prod run
+> `NODE_ENV=production`) unless that stack's `.env` has `CID11_ENABLED=true`. Set it on **staging** to try the feature.
+> **Leave it unset on prod** until authorised European Portuguese titles are loaded: a note copies the title it is
+> recorded with, so Brazilian titles would stay in patient records permanently. The migrations ship either way
+> (reference data and an empty column). Off means no picker, no search and no new codes. Lifting the gate is the
+> product owner's call (`superpowers/specs/2026-12-01-cid11-diagnosis-design.md` §2.1). Restart the API after
+> changing it (`docker compose … up -d api`).
 
 **Branch protection → required status checks:** `Lint & Typecheck`, `Unit Tests`, `Dependency
 audit`, `Docker build check`.
@@ -160,6 +168,21 @@ docker compose -p cap360-staging --env-file .env.prod -f docker-compose.prod.yml
 # afterwards remove ADMIN_PASSWORD from .env.prod
 ```
 
+**Reference data (Parametrizações) is not seeded in staging/prod** — the seed only creates the admin, so every
+Parametrizações group starts empty. Staging got a one-off copy from the dev DB on 2026-10-06: the 46 live
+`parametrizacoes` rows (9 groups) plus the 7 active `services` rows, in one transaction that aborts if either table
+is non-empty (a re-run refuses; there is no sync). **`TIPO_SERVICO.codigo` is a `services.id`**, so that group can't be
+copied without the `services` rows — the copy would leave dangling links (null `codigo` is the supported "sem
+preço definido" state). Name the columns in `COPY` (`services` has a different physical column order on dev and
+staging). The dev prices are now on staging. Prod has no such data yet — decide it with the clinic before go-live.
+
+**Health plans are not seeded in staging/prod either**, so `GET /health-plans` returns `[]` (correct, not a bug)
+until data exists. Staging got a one-off insert on 2026-11-10: the 3 insurers (IMPAR, BCA Saúde, Garantia), the 8
+seed products, and 3 plans (`IMPAR-IND-2026-0001` with the test patient "Paciente 01", `IMPAR-FAM-2026-0001` and
+`BCA-CORP-2026-0001` with no members), run as `ON CONFLICT DO NOTHING` inserts via `psql`. Table names are the
+`@@map` ones (`companies`, `health_plan_products`, `health_plans`, `health_plan_members`), not the model names.
+Demo data, not real contracts; prod has none.
+
 `.env.prod` is never written by the deploy and never in git. **Changing it needs a recreate, not a
 restart** (`restart` keeps the env from container creation time and silently ignores the edit):
 `docker compose … up -d --force-recreate api` (or `web`).
@@ -219,7 +242,12 @@ migrations. To redeploy an older commit through the pipeline instead, "Run workf
 - No `COMPOSE_PARALLEL_LIMIT` / build retry: nothing is built on the VPS (the Prisma engine download
   happens in the GitHub runner's `docker build`; re-run the workflow if it flakes).
 - CI runs Node 22 (pnpm 11 in `package.json` needs ≥ 22.13) while the Docker images run Node 20.
-- **The `Dependency audit` gate drifts with the advisory feed**, and it blocks deploys (they gate on `ci`): on
+- **The `Dependency audit` no longer gates deploys (2026-11-18).** It blocked deploys on 10-03, 10-06, 10-23, 11-10 and
+  11-18 because the advisory feed moves with no commit (high 39/29 on 11-18 skipped build + deploy). `ci.yml` now sets
+  `continue-on-error` on the job when the event is `push`/`workflow_dispatch` (i.e. when a deploy workflow called it): it
+  still runs and annotates but reports success. It stays red on PRs and on a weekly `schedule` (Mon 07:00 UTC), which is
+  the signal to fix advisories (overrides below, or major bumps); the numbers are no longer a deploy emergency. If you
+  want the gate back for production only, drop that `continue-on-error` in a prod-specific input. History: on
   2026-10-03 the first staging run passed at 32 high and the next one, an hour later, failed at 33. Fixed by
   pinning `multer: ">=2.3.0"` in **both** `pnpm-workspace.yaml` (`overrides:`, read by pnpm 11) and `package.json`
   (`pnpm.overrides`, read by pnpm 9 — the Dockerfiles install with pnpm 9 and fail `--frozen-lockfile` with
@@ -228,6 +256,14 @@ migrations. To redeploy an older commit through the pipeline instead, "Run workf
   2.0.2; highs 33 → 27, 643 API tests pass). Multer's upload path (`FileInterceptor` in the patients and
   financeiro controllers) has no automated test — smoke-test an upload after the next deploy. `AUDIT_BASELINE_HIGH`
   stays at 32 to leave headroom; when a deploy goes red on it, check which advisory is new before raising it.
+  Again on 2026-10-06: a new **critical** (`proxy-addr` 2.0.7, IP spoofing via IPv4-mapped IPv6 trust subnets, pulled in by
+  `express`) failed the gate (critical 1/0) and skipped build + deploy. Fixed the same way — `proxy-addr: ">=2.0.8"` in
+  both override blocks, critical 1 → 0, high 29. Check a lockfile change under pnpm 9 in a scratch copy of the manifests
+  (`npx pnpm@9 install --frozen-lockfile --lockfile-only`), never in the repo: pnpm 9 offers to wipe `node_modules`.
+  Again on 2026-10-23: two new **criticals** in `apps/web` (`next` ≤15.5.27, unauthenticated RCE in the image-optimization
+  API with SVGs; `@sentry/nextjs` <10.75.2, tunnel-route middleware bypass) failed the gate (critical 2/0). Fixed by plain
+  bumps — `next` ^15.5.28, `@sentry/nextjs` ^10.75.2, no override needed; critical 0, high 29, and `AUDIT_BASELINE_HIGH`
+  lowered 32 → 29.
 
 ### 0.7 Domain and HTTPS — `cap360.tech` (prod)
 Domain `cap360.tech` was claimed on 2026-10-03; **prod = `https://cap360.tech`**, staging stays on
@@ -303,7 +339,7 @@ Code/
 │                            (no k8s/ directory — ❌ no manifests exist;
 │                             no keycloak/ either — removed 2026-08-31)
 ├── .github/
-│   └── workflows/        # ci.yml, deploy-staging.yml, deploy-production.yml (§5)
+│   └── workflows/        # ci.yml, deploy-staging.yml, deploy-production.yml, dependabot.yml (§5)
 ├── scripts/vps/          # deploy.sh — runs on the VPS: migrate, up, health check, rollback (§0.3)
 ├── docker-compose.prod.yml  # staging + prod stack (§0)
 └── docker-compose.yml    # postgres + redis, dev only
@@ -428,10 +464,11 @@ pnpm db:push                               # throwaway local experiments only (p
 Three workflows (details, secrets and commands in §0):
 
 ```
-ci.yml                 PR to master/staging/develop, push to master/develop, and workflow_call
+ci.yml                 PR to master/staging, push to master, weekly cron, and workflow_call
   quality              Lint & Typecheck  — pnpm install, turbo typecheck + lint
   audit                Dependency audit  — pnpm audit --prod; critical must stay 0, high must not
-                       exceed AUDIT_BASELINE_HIGH (32 on 2026-10-03; lower it as advisories are fixed)
+                       exceed AUDIT_BASELINE_HIGH (29 on 2026-10-23; lower it as advisories are fixed).
+                       Red on PRs + weekly cron; non-blocking when called by a deploy workflow
   test                 Unit Tests        — postgres:16 + redis:7 services, migrate deploy, migration
                        drift check against schema.prisma, then turbo test
   docker-check         Docker build check — PRs only: builds api + web (no push), fails if the image
@@ -641,7 +678,7 @@ Never commit `.env.production` to the repository. Use `1Password` or `Vault` for
 
 ---
 
-*CAP 360 · Deployment Guide v1.2 · updated 2026-08-31 — Keycloak removed, self-hosted auth*
+*CAP 360 · Deployment Guide v1.3 · updated 2026-10-03 — VPS, cap360.tech + TLS, prod branch, nightly backups*
 
 ## e-Fatura (DNRE) — go-live checklist
 
@@ -657,3 +694,11 @@ Never commit `.env.production` to the repository. Use `1Password` or `Vault` for
 5. The first invoice number of a (year, LED, type) is 1. If the LED was already used this year by
    another tool, seed `efatura_counters.lastNumber` with its last number before enabling.
 6. Optional overrides (tests/staging only): `EFATURA_BASE_URL`, `EFATURA_IAM_URL`.
+
+### Techplace transport (instead of the above)
+
+Set `EFATURA_PROVIDER=techplace` and `TECHPLACE_TOKEN` (the company's `sat_…` API token) in the stack's `.env.prod`,
+then recreate the API (`up -d --force-recreate api`; a restart keeps the old env). Locally they go in `apps/api/.env`.
+Steps 1–2 and the certificate/OAuth parts of 4–5 do not apply: configure the Techplace card in the UI instead.
+**There is no Techplace sandbox — every environment holding the token writes into the real company.** Read
+[`modules/M6b-efatura-techplace.md`](modules/M6b-efatura-techplace.md) (what is not yet verified) before enabling.

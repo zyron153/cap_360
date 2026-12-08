@@ -55,6 +55,16 @@ export const EFaturaConfigSchema = z.object({
   oauthClientId: z.string().min(1).max(200).nullable(),
   /** Must equal, character for character, the Redirect URI registered in the PE. */
   oauthRedirectUri: z.string().url().max(500).nullable(),
+
+  // ── Techplace (api.techplace.cv) — read only when the API runs with EFATURA_PROVIDER=techplace.
+  // Ids come from the Techplace company ("Testar ligação" lists them); none of these is a secret.
+  // The API token is not a setting: it is the server's TECHPLACE_TOKEN.
+  /** CAP payment method (cash, vinti4, bank_transfer, health_plan) → Techplace payment-method id. */
+  techplaceMethods: z.record(z.string(), z.string().min(1).max(100)),
+  /** VAT rate used when registering a Service as a Techplace article. */
+  techplaceIvaId: z.string().min(1).max(100).nullable(),
+  /** Article used for invoice lines that have no Service (their description cannot be sent). */
+  techplaceProductId: z.string().min(1).max(100).nullable(),
 });
 export type EFaturaConfig = z.infer<typeof EFaturaConfigSchema>;
 
@@ -79,9 +89,12 @@ export const DEFAULT_EFATURA_CONFIG: EFaturaConfig = {
   creditNoteReasonCode: "2",
   oauthClientId: null,
   oauthRedirectUri: null,
+  techplaceMethods: {},
+  techplaceIvaId: null,
+  techplaceProductId: null,
 };
 
-/** PATCH body: any subset of the settings, plus the write-only OAuth client secret. */
+/** PATCH body: any subset of the settings, plus the write-only secrets. */
 export const UpdateEFaturaConfigSchema = EFaturaConfigSchema.partial().extend({
   oauthClientSecret: z.string().min(1).max(500).optional(),
 });
@@ -95,6 +108,8 @@ export const UploadEFaturaCertificateSchema = z.object({
 export type UploadEFaturaCertificateDto = z.infer<typeof UploadEFaturaCertificateSchema>;
 
 export interface EFaturaConfigView extends EFaturaConfig {
+  /** Which transport the API runs with (EFATURA_PROVIDER); decides which settings matter. */
+  provider: "dnre" | "techplace";
   hasClientSecret: boolean;
   /** An admin completed the PE consent (a refresh token is stored). */
   connected: boolean;

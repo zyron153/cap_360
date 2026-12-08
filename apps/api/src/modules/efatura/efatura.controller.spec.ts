@@ -8,6 +8,7 @@ const config = {
   removeCertificate: jest.fn(),
 };
 const auth = { authorizeUrl: jest.fn(), handleCallback: jest.fn(), disconnect: jest.fn() };
+const techplace = { lookups: jest.fn() };
 const user = { sub: "admin-1", email: "a@b.cv", roles: ["admin"] };
 
 let ctl: EFaturaController;
@@ -15,7 +16,7 @@ const res = () => ({ redirect: jest.fn() });
 
 beforeEach(() => {
   jest.clearAllMocks();
-  ctl = new EFaturaController(config as never, auth as never);
+  ctl = new EFaturaController(config as never, auth as never, techplace as never);
   config.getView.mockResolvedValue({ oauthRedirectUri: "https://app.cap.cv/api/efatura/oauth/callback" });
 });
 
@@ -62,6 +63,15 @@ describe("EFaturaController", () => {
       const r = res();
       await ctl.callback("c", "s", undefined, user, r as never);
       expect(String(r.redirect.mock.calls[0][0])).not.toContain("hunter2");
+    });
+  });
+
+  describe("Techplace test", () => {
+    it("returns the lists, and a platform failure as a message instead of a 500", async () => {
+      techplace.lookups.mockResolvedValueOnce({ empresa: "CAP", iva: [], metodos: [] });
+      expect(await ctl.testTechplace()).toEqual({ empresa: "CAP", iva: [], metodos: [] });
+      techplace.lookups.mockRejectedValueOnce(new EFaturaError("TP_UNAUTHORIZED", "O Techplace recusou as credenciais (401)", false));
+      expect(await ctl.testTechplace()).toEqual({ error: "O Techplace recusou as credenciais (401)" });
     });
   });
 

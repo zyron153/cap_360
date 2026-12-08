@@ -11,6 +11,7 @@ import {
 import { PrismaService } from "../../prisma/prisma.service";
 import { EncryptionService } from "../../common/services/encryption.service";
 import { loadSigningKey, type SigningKey } from "./dfe/dfe-signer";
+import { techplaceToken } from "./techplace/techplace-client.service";
 
 const CONFIG_KEY = "integration_efatura";
 /** Encrypted values only. Never returned by any endpoint, and excluded from GET /settings. */
@@ -26,6 +27,32 @@ interface Secrets {
   refreshToken?: string;
   certificate?: string;
   certificatePassword?: string;
+}
+
+/** Which transport reports invoices. Read per call so a deploy-time env change needs no rebuild.
+ * ponytail: temporary switch, deleted together with the DNRE-direct code once Techplace covers
+ * credit notes and cancellation (Docs/modules/M6b-efatura-techplace.md, phase 3). */
+export const efaturaProvider = (): "dnre" | "techplace" => (process.env.EFATURA_PROVIDER === "techplace" ? "techplace" : "dnre");
+
+/** Everything the Techplace pipeline needs, fully resolved (no nulls). The API token is read from
+ * the environment by the client. */
+export interface TechplaceConfig {
+  goLiveAt: Date | null;
+  methods: Record<string, string>;
+  ivaId: string;
+  /** Article for lines without a Service; null = such a line stops the sale with a clear message. */
+  fallbackProductId: string | null;
+}
+
+export type TechplaceResolved = ({ ok: true; config: TechplaceConfig } | { ok: false; missing: string[] }) & { enabled: boolean };
+
+/** What still blocks Techplace submissions, in plain Portuguese (shown to the admin). */
+export function computeMissingTechplace(cfg: EFaturaConfig): string[] {
+  const m: string[] = [];
+  if (!techplaceToken()) m.push("Token de API do Techplace (TECHPLACE_TOKEN no servidor)");
+  if (Object.keys(cfg.techplaceMethods).length === 0) m.push("Métodos de pagamento do Techplace");
+  if (!cfg.techplaceIvaId) m.push("IVA dos artigos no Techplace");
+  return m;
 }
 
 /** Everything the submission pipeline needs, fully resolved (no nulls). */
@@ -122,14 +149,19 @@ export class EFaturaConfigService {
 
   async getView(): Promise<EFaturaConfigView> {
     const { cfg, meta, secrets, clinic } = await this.load();
-    const missing = computeMissing(cfg, clinic, {
-      clientSecret: !!secrets.clientSecret,
-      connected: !!secrets.refreshToken,
-      certificate: !!secrets.certificate,
-      certificateNotAfter: meta.certificateNotAfter,
-    });
+    const provider = efaturaProvider();
+    const missing =
+      provider === "techplace"
+        ? computeMissingTechplace(cfg)
+        : computeMissing(cfg, clinic, {
+            clientSecret: !!secrets.clientSecret,
+            connected: !!secrets.refreshToken,
+            certificate: !!secrets.certificate,
+            certificateNotAfter: meta.certificateNotAfter,
+          });
     return {
       ...cfg,
+      provider,
       hasClientSecret: !!secrets.clientSecret,
       connected: !!secrets.refreshToken,
       connectedAt: meta.connectedAt,
@@ -290,6 +322,24 @@ export class EFaturaConfigService {
           redirectUri: cfg.oauthRedirectUri as string,
         },
         signingKey,
+      },
+    };
+  }
+
+  // ── Techplace transport ─────────────────────────────────────────────────────
+
+  async resolveTechplace(): Promise<TechplaceResolved> {
+    const { cfg } = await this.load();
+    const missing = computeMissingTechplace(cfg);
+    if (missing.length > 0) return { ok: false, missing, enabled: cfg.enabled };
+    return {
+      ok: true,
+      enabled: cfg.enabled,
+      config: {
+        goLiveAt: cfg.goLiveAt ? new Date(cfg.goLiveAt) : null,
+        methods: cfg.techplaceMethods,
+        ivaId: cfg.techplaceIvaId as string,
+        fallbackProductId: cfg.techplaceProductId,
       },
     };
   }

@@ -12,5 +12,6 @@ export * from "./parametrizacao";
 export * from "./service";
 export * from "./financeiro";
 export * from "./clinical-records";
+export * from "./diagnosis";
 export * from "./analytics";
 export * from "./whatsapp";

@@ -10,16 +10,16 @@ export type WhatsappConversationListQuery = z.infer<typeof WhatsappConversationL
 
 export const SendWhatsappMessageSchema = z.object({
   body: z.string().trim().min(1).max(4096),
-  idempotencyKey: z.string().uuid().optional(),
+  idempotencyKey: z.string().guid().optional(),
 });
 export type SendWhatsappMessageDto = z.infer<typeof SendWhatsappMessageSchema>;
 
 export const AssignWhatsappConversationSchema = z.object({
-  staffId: z.string().uuid().nullable(),
+  staffId: z.string().guid().nullable(),
 });
 export type AssignWhatsappConversationDto = z.infer<typeof AssignWhatsappConversationSchema>;
 
 export const LinkWhatsappPatientSchema = z.object({
-  patientId: z.string().uuid(),
+  patientId: z.string().guid(),
 });
 export type LinkWhatsappPatientDto = z.infer<typeof LinkWhatsappPatientSchema>;
