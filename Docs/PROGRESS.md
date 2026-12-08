@@ -1,9 +1,32 @@
 # PROGRESS
 
-> Snapshot overwritten each session. Última atualização: 2026-12-01.
+> Snapshot overwritten each session. Última atualização: 2026-12-07.
 > Detalhe completo em [REVIEW.md](REVIEW.md) e [TODO.md](TODO.md).
 
 ## Done
+
+- **Teste de ponta a ponta com o Techplace, 2026-12-05 e 2026-12-07 — passou; em `master`.** Marcação → check-in → consulta →
+  fatura → pagamento → **FR2026-2** no Techplace → Financeiro, numa stack descartável
+  (`apps/web/e2e/techplace-flow.spec.ts`, só corre com `TECHPLACE_E2E=1`; cada execução cria um documento real).
+  Corrigidos: lista e pré-visualização de faturas diziam "Autorizada" numa venda do Techplace; um recibo já coberto
+  ficava com a mensagem "trate-o no Techplace". **Verificação:** e-Fatura e faturação 129/129, typecheck da API e web;
+  2.ª execução como Talão (2026-12-07): **TV2026-1** sem cliente, artigo já existente referido pelo código, e as duas
+  correções confirmadas. Rascunho de email ao Techplace com o que falta (LED, credenciais OAuth, notas de crédito
+  pela API). No Ilhapay: repositório *Teste*, LED e credenciais OAuth vazios, por
+  isso nada chega à DNRE.
+
+- **e-Fatura pelo Techplace — passagem à API por token, 2026-12-04. Em `master` e em staging (`93b4577`, 2026-12-04), com o transporte ainda desligado
+  (`EFATURA_PROVIDER` por definir): o contentor da API tem o token e o Techplace aceita-o. No caminho, os testes de
+  integração das marcações passaram a saltar feriados (o de renovação caía em 25 de dezembro e travou o primeiro deploy).** A integração usa agora
+  `/integracao/*` com o token da empresa (`TECHPLACE_TOKEN`): FR e TV, reenvio automático seguro (`numero_externo` = ID da
+  submissão), artigos registados na primeira fatura; saíram as definições de utilizador, entidade, tipos, condição e unidade.
+  O desconto do plano de saúde é repartido pelos preços das linhas (a confirmar com o contabilista). Teste real: **FR2026-1**
+  (100 CVE) emitida, lida e reenviada sem duplicar. Token já no `.env.prod` de staging.
+  **Verificação:** unitários do e-Fatura 202/203 (um teste HTTP do DNRE falha sob carga e passa sozinho); typecheck e lint
+  da API e do ecrã; o novo cliente contra a API real só em leitura. No Ilhapay a FR2026-1 aparece, mas
+  **"Não enviado"** à DNRE (2026-12-05). **Por verificar:** uma fatura a partir dos ecrãs (artigo novo, Talão sem
+  cliente) e o ecrã no browser. Detalhe em
+  [M6b](modules/M6b-efatura-techplace.md).
 
 - **Sem registo não se conclui a consulta, 2026-12-01 — em `master`, sem deploy.** Concluir passa a exigir uma nota
   clínica **finalizada** ligada à marcação (um rascunho não conta), a partir de qualquer estado; o admin é a exceção. A API

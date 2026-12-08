@@ -11,10 +11,10 @@ import { useMessage } from "../ui/message-handler";
 // Everything secret is write-only: the API never sends the client secret, the refresh token
 // or the certificate back — only whether each one is present.
 
-type Form = Omit<EFaturaConfigView, "provider" | "hasTechplacePassword" | "hasTechplaceApiKey" | "hasClientSecret" | "connected" | "connectedAt" | "hasCertificate" | "certificateSubject" | "certificateNotAfter" | "clinicName" | "clinicNif" | "ready" | "missing">;
+type Form = Omit<EFaturaConfigView, "provider" | "hasClientSecret" | "connected" | "connectedAt" | "hasCertificate" | "certificateSubject" | "certificateNotAfter" | "clinicName" | "clinicNif" | "ready" | "missing">;
 
 type TpRow = { id: string; name: string };
-type Lookups = { tipos: TpRow[]; metodos: TpRow[]; condicoes: TpRow[] } | { error: string };
+type Lookups = { empresa: string; iva: TpRow[]; metodos: TpRow[] } | { error: string };
 
 /** The CAP payment methods a Techplace payment-method id must be given for. */
 const METHODS = [
@@ -81,8 +81,6 @@ export function EFaturaSettings() {
   const [clientSecret, setClientSecret] = useState("");
   const [certFile, setCertFile] = useState<File | null>(null);
   const [certPassword, setCertPassword] = useState("");
-  const [tpPassword, setTpPassword] = useState("");
-  const [tpApiKey, setTpApiKey] = useState("");
   const [lookups, setLookups] = useState<Lookups | null>(null);
 
   const { data: view, error } = useQuery<EFaturaConfigView>({
@@ -93,8 +91,8 @@ export function EFaturaSettings() {
 
   useEffect(() => {
     if (!view) return;
-    const { provider, hasTechplacePassword, hasTechplaceApiKey, hasClientSecret, connected, connectedAt, hasCertificate, certificateSubject, certificateNotAfter, clinicName, clinicNif, ready, missing, ...f } = view;
-    void [provider, hasTechplacePassword, hasTechplaceApiKey, hasClientSecret, connected, connectedAt, hasCertificate, certificateSubject, certificateNotAfter, clinicName, clinicNif, ready, missing];
+    const { provider, hasClientSecret, connected, connectedAt, hasCertificate, certificateSubject, certificateNotAfter, clinicName, clinicNif, ready, missing, ...f } = view;
+    void [provider, hasClientSecret, connected, connectedAt, hasCertificate, certificateSubject, certificateNotAfter, clinicName, clinicNif, ready, missing];
     setForm(f);
   }, [view]);
 
@@ -120,11 +118,9 @@ export function EFaturaSettings() {
     mutationFn: () => {
       const body: UpdateEFaturaConfigDto = { ...(form as Form) };
       if (clientSecret) body.oauthClientSecret = clientSecret;
-      if (tpPassword) body.techplacePassword = tpPassword;
-      if (tpApiKey) body.techplaceApiKey = tpApiKey;
       return api<EFaturaConfigView>("/api/efatura/config", { method: "PATCH", body: JSON.stringify(body) });
     },
-    onSuccess: (v) => { setClientSecret(""); setTpPassword(""); setTpApiKey(""); onDone(v, "Configuração e-Fatura guardada."); },
+    onSuccess: (v) => { setClientSecret(""); onDone(v, "Configuração e-Fatura guardada."); },
     onError: onFail,
   });
 
@@ -191,7 +187,7 @@ export function EFaturaSettings() {
   const tp = view.provider === "techplace";
   const lists: [string, TpRow[]][] =
     lookups && !("error" in lookups)
-      ? [["Tipos de documento", lookups.tipos], ["Métodos de pagamento", lookups.metodos], ["Condições de pagamento", lookups.condicoes]]
+      ? [["IVA", lookups.iva], ["Métodos de pagamento", lookups.metodos]]
       : [];
 
   return (
@@ -226,35 +222,21 @@ export function EFaturaSettings() {
               </Field>
             </Section>
 
-            <Section title="Ligação ao Techplace" hint="Chave, utilizador e palavra-passe são opcionais: sem eles a fatura é enviada, mas o total não é confirmado. Nunca voltam a ser mostrados.">
-              <Field label="Chave de API">
-                <input type="password" autoComplete="off" className={inputCls} value={tpApiKey}
-                  placeholder={view.hasTechplaceApiKey ? "•••••••• (guardada — preencha para substituir)" : ""}
-                  onChange={(e) => setTpApiKey(e.target.value)} />
-              </Field>
-              <Field label="Utilizador (início de sessão, se pedido)">
-                <input className={inputCls} autoComplete="off" value={form.techplaceUsername ?? ""} onChange={(e) => set("techplaceUsername", txt(e.target.value))} />
-              </Field>
-              <Field label="Palavra-passe">
-                <input type="password" autoComplete="off" className={inputCls} value={tpPassword}
-                  placeholder={view.hasTechplacePassword ? "•••••••• (guardada — preencha para substituir)" : ""}
-                  onChange={(e) => setTpPassword(e.target.value)} />
-              </Field>
-              <Field label="ID da entidade">
-                <input className={`${inputCls} font-mono`} value={form.techplaceEntityId ?? ""} onChange={(e) => set("techplaceEntityId", txt(e.target.value))} />
-              </Field>
-              <Field label="ID do utilizador que emite">
-                <input className={`${inputCls} font-mono`} value={form.techplaceUserId ?? ""} onChange={(e) => set("techplaceUserId", txt(e.target.value))} />
-              </Field>
+            <Section title="Ligação ao Techplace" hint="O token de API é definido no servidor (TECHPLACE_TOKEN) e identifica a empresa.">
               <div className="sm:col-span-2 flex items-center gap-3">
                 <button type="button" onClick={() => testTechplace.mutate()} disabled={testTechplace.isPending}
                   className="inline-flex items-center gap-2 border border-brand-600 text-brand-700 hover:bg-brand-50 font-semibold px-4 py-2 rounded-[10px] text-[12px] disabled:opacity-60">
                   <Link2 style={{ width: 13, height: 13 }} />{testTechplace.isPending ? "A testar…" : "Testar ligação"}
                 </button>
-                <p className="text-[10px] text-dim-400">Guarde a configuração antes de testar. Lista os IDs a copiar para os campos abaixo.</p>
+                <p className="text-[10px] text-dim-400">Mostra a empresa do token e lista os IDs a copiar para os campos abaixo.</p>
               </div>
+              {lookups && !("error" in lookups) && (
+                <p className="sm:col-span-2 inline-flex items-center gap-1.5 text-[12px] text-emerald-700 font-semibold">
+                  <CheckCircle2 style={{ width: 14, height: 14 }} />Ligado à empresa {lookups.empresa}
+                </p>
+              )}
               {lists.length > 0 && (
-                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4 rounded-[10px] border border-dim-100 bg-dim-50 p-3.5">
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-[10px] border border-dim-100 bg-dim-50 p-3.5">
                   {lists.map(([title, rows]) => (
                     <div key={title}>
                       <p className="text-[11px] font-semibold text-dim-700 mb-1.5">{title}</p>
@@ -267,18 +249,6 @@ export function EFaturaSettings() {
                   ))}
                 </div>
               )}
-            </Section>
-
-            <Section title="Documentos" hint="Só faturas pagas na totalidade são comunicadas; as restantes ficam pendentes até o Techplace as suportar.">
-              <Field label="Tipo: Fatura-Recibo">
-                <input className={`${inputCls} font-mono`} value={form.techplaceTypeFR ?? ""} onChange={(e) => set("techplaceTypeFR", txt(e.target.value))} />
-              </Field>
-              <Field label="Tipo: Talão de Venda">
-                <input className={`${inputCls} font-mono`} value={form.techplaceTypeTV ?? ""} onChange={(e) => set("techplaceTypeTV", txt(e.target.value))} />
-              </Field>
-              <Field label="Condição de pagamento">
-                <input className={`${inputCls} font-mono`} value={form.techplaceConditionId ?? ""} onChange={(e) => set("techplaceConditionId", txt(e.target.value))} />
-              </Field>
             </Section>
 
             <Section title="Métodos de pagamento" hint="ID do método no Techplace para cada forma de pagamento da CAP.">
@@ -296,14 +266,11 @@ export function EFaturaSettings() {
               ))}
             </Section>
 
-            <Section title="Produtos" hint="Cada serviço é registado no Techplace na primeira fatura em que aparece. IDs fornecidos pelo Techplace.">
-              <Field label="IVA dos produtos">
+            <Section title="Artigos" hint="Cada serviço é registado no Techplace na primeira fatura em que aparece.">
+              <Field label="IVA dos artigos">
                 <input className={`${inputCls} font-mono`} value={form.techplaceIvaId ?? ""} onChange={(e) => set("techplaceIvaId", txt(e.target.value))} />
               </Field>
-              <Field label="Unidade dos produtos">
-                <input className={`${inputCls} font-mono`} value={form.techplaceUnitId ?? ""} onChange={(e) => set("techplaceUnitId", txt(e.target.value))} />
-              </Field>
-              <Field label="Produto genérico (linhas sem serviço)">
+              <Field label="Artigo genérico (linhas sem serviço)">
                 <input className={`${inputCls} font-mono`} value={form.techplaceProductId ?? ""} onChange={(e) => set("techplaceProductId", txt(e.target.value))} />
               </Field>
             </Section>

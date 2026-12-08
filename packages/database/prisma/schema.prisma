@@ -885,7 +885,7 @@ model EFaturaSubmission {
   /// 45-char Identificador Único de DFE (24-char event id for cancel events).
   iud            String?        @unique @db.VarChar(45)
   /// Techplace transport only: the sale's id there (unique — one sale per submission) and its
-  /// printed number (e.g. FRAA-123). Null on the DNRE-direct transport.
+  /// printed number (e.g. FR2026-1). Null on the DNRE-direct transport.
   externalId     String?        @unique @db.VarChar(100)
   externalCode   String?        @db.VarChar(50)
   /// Issue date/time stamped in the document (stored as an instant; the XML uses Cabo Verde time).

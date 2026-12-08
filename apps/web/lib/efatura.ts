@@ -34,7 +34,7 @@ export function docLabel(s: Pick<EFaturaSubmission, "purpose" | "documentTypeCod
   return (s.documentTypeCode != null ? DOC_LABEL[s.documentTypeCode] : undefined) ?? PURPOSE_LABEL[s.purpose];
 }
 
-/** "A2026 · 12/2026" style number as DNRE shows it — or Techplace's own number (e.g. "FRAA-123")
+/** "A2026 · 12/2026" style number as DNRE shows it — or Techplace's own number (e.g. "FR2026-1")
  * when that transport issued the sale — or null before it is assigned. */
 export function docNumber(s: Pick<EFaturaSubmission, "serie" | "documentNumber" | "year" | "externalCode">): string | null {
   if (s.externalCode) return s.externalCode;

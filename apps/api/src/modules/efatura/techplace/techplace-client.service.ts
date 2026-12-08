@@ -2,147 +2,116 @@ import { Injectable, Logger } from "@nestjs/common";
 import { EFaturaError, clip } from "../efatura.errors";
 
 // Techplace (api.techplace.cv) — a certified CV invoicing backend that reports to DNRE for us.
-// One fixed host from env, never admin-editable (no server-side SSRF surface). Envelope of every
-// route: { success, msg, data } — and `success:false` can arrive with HTTP 200.
+// One fixed host from env, never admin-editable (no server-side SSRF surface). Auth is the company's
+// API token (`sat_…`, env TECHPLACE_TOKEN): it names the company and does not expire. Envelope of
+// every route: { success, msg, data } — and `success:false` can arrive with HTTP 200.
 const BASE = `${(process.env.TECHPLACE_BASE_URL ?? "https://api.techplace.cv").replace(/\/$/, "")}/api/v1`;
 const TIMEOUT_MS = 30_000;
-const TOKEN_TTL_MS = 23 * 3_600_000; // the JWT lives 24 h and cannot be refreshed
-/** fetch failures that happen before the request leaves this machine: safe to retry blindly. */
-const PRE_SEND = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
 
-/** The outcome of a sale whose POST may or may not have been recorded by Techplace. Never resent
- * automatically (Techplace has no documented idempotency): an admin checks, then retries. */
-export const TECHPLACE_UNCERTAIN = "TECHPLACE_UNCERTAIN";
-
-export interface TechplaceCreds {
-  username?: string;
-  password?: string;
-  apiKey?: string;
-}
+export const techplaceToken = (): string => process.env.TECHPLACE_TOKEN?.trim() ?? "";
 
 /** A business answer from Techplace. Technical failures throw EFaturaError instead. */
 export type TpResult<T> = { ok: true; data: T } | { ok: false; code: string; message: string };
+
+export interface TpSale {
+  id: string;
+  /** Techplace's printed number, e.g. "FR2026-1". */
+  numero: string;
+  total: number;
+}
 
 export interface TpRow {
   id: string;
   name: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const asRows = (data: any, id: string[], name: string[]): TpRow[] =>
-  (Array.isArray(data) ? data : [])
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    .map((x: any) => ({
-      id: String(id.map((k) => x?.[k]).find((v) => v != null) ?? ""),
-      name: name.map((k) => x?.[k]).filter((v) => v != null).join(" · "),
-    }))
-    .filter((r: TpRow) => r.id);
-
 @Injectable()
 export class TechplaceClientService {
   private readonly logger = new Logger(TechplaceClientService.name);
-  private readonly tokens = new Map<string, { token: string; at: number }>();
 
-  private async token(c: TechplaceCreds, fresh = false): Promise<string | null> {
-    if (!c.username || !c.password) return null;
-    const hit = this.tokens.get(c.username);
-    if (hit && !fresh && Date.now() - hit.at < TOKEN_TTL_MS) return hit.token;
-    const r = await this.call<{ token?: string }>("POST", "/auth", {}, { username: c.username, password: c.password }, false);
-    if (!r.ok || !r.data?.token) throw new EFaturaError("TP_UNAUTHORIZED", "O Techplace recusou o utilizador ou a palavra-passe", false);
-    this.tokens.set(c.username, { token: r.data.token, at: Date.now() });
-    return r.data.token;
-  }
-
-  /** One HTTP call. `write` = a POST whose effect must not be repeated blindly, so any failure
-   * that leaves the outcome unknown becomes TECHPLACE_UNCERTAIN instead of a retryable error. */
-  private async call<T>(method: "GET" | "POST", path: string, c: TechplaceCreds, body?: unknown, write = false, retry401 = true): Promise<TpResult<T>> {
-    const token = path === "/auth" ? null : await this.token(c);
-    const headers: Record<string, string> = { Accept: "application/json" };
+  /** One HTTP call. Every failure that may pass on its own is retryable, writes included: a sale
+   * is deduplicated by `numero_externo`, and a product by its code. */
+  private async call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<TpResult<T>> {
+    const headers: Record<string, string> = { Accept: "application/json", Authorization: `Bearer ${techplaceToken()}` };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (c.apiKey) {
-      headers["api-key"] = c.apiKey; // the docs say both spellings
-      headers["x-api-key"] = c.apiKey;
-    }
-    const unknownOutcome = (message: string) => new EFaturaError(write ? TECHPLACE_UNCERTAIN : "TP_NETWORK", message, !write);
 
     let res: Response;
     try {
       res = await fetch(`${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS) });
-    } catch (e) {
-      const code = (e as { cause?: { code?: string } }).cause?.code ?? "";
-      if (PRE_SEND.has(code)) throw new EFaturaError("TP_NETWORK", "Sem ligação ao Techplace", true);
-      throw unknownOutcome("O Techplace não respondeu: verifique se a venda foi criada antes de tentar de novo");
+    } catch {
+      throw new EFaturaError("TP_NETWORK", "O Techplace não respondeu", true);
     }
 
-    if (res.status === 401 && token && retry401) {
-      this.tokens.delete(c.username as string);
-      return this.call<T>(method, path, c, body, write, false);
-    }
-    if (res.status === 401 || res.status === 403) throw new EFaturaError("TP_UNAUTHORIZED", `O Techplace recusou as credenciais (${res.status})`, false);
     if (res.status === 429) throw new EFaturaError("TP_HTTP_429", "O Techplace pediu para abrandar (429)", true);
     if (res.status >= 500) {
       // status only — bodies may echo patient data
-      this.logger.warn(`Techplace ${method} ${path} answered ${res.status}`);
-      throw unknownOutcome(`O Techplace devolveu um erro (${res.status})${write ? ": verifique se a venda foi criada antes de tentar de novo" : ""}`);
+      this.logger.warn(`Techplace ${method} ${path.split("/").slice(0, 3).join("/")} answered ${res.status}`);
+      throw new EFaturaError(`TP_HTTP_${res.status}`, `O Techplace devolveu um erro (${res.status})`, true);
     }
 
     const text = await res.text().catch(() => "");
-    let env: { success?: boolean; msg?: string; message?: string; data?: T & { error_code?: string } } = {};
+    let env: { success?: boolean; msg?: string; data?: (T & { error_code?: string }) | null } = {};
     try {
       env = JSON.parse(text);
     } catch {
       /* not JSON */
     }
+    // 403 carries the missing permission in `msg`, which is what the admin needs to read
+    if (res.status === 401 || res.status === 403) {
+      throw new EFaturaError("TP_UNAUTHORIZED", clip(env.msg ?? `O Techplace recusou o token (${res.status})`), false);
+    }
     if (env.success === undefined) {
-      if (res.ok) throw unknownOutcome("Resposta do Techplace não reconhecida");
+      if (res.ok) throw new EFaturaError("TP_BAD_RESPONSE", "Resposta do Techplace não reconhecida", true);
       return { ok: false, code: `TP_HTTP_${res.status}`, message: `Pedido recusado pelo Techplace (${res.status})` };
     }
     if (!res.ok || env.success === false) {
-      return { ok: false, code: String(env.data?.error_code ?? `TP_HTTP_${res.status}`).slice(0, 50), message: clip(env.msg ?? env.message ?? "Pedido recusado pelo Techplace") };
+      return { ok: false, code: String(env.data?.error_code ?? `TP_HTTP_${res.status}`).slice(0, 50), message: clip(env.msg ?? "Pedido recusado pelo Techplace") };
     }
     return { ok: true, data: env.data as T };
   }
 
-  /** POST /fatura/sincronizador — issues one sale. */
-  async issue(c: TechplaceCreds, body: unknown): Promise<TpResult<{ faturaId: string; vendaCode: string }>> {
-    const r = await this.call<{ faturaId?: string; vendaCode?: string }>("POST", "/fatura/sincronizador", c, body, true);
+  private sale(data: Partial<TpSale> | null | undefined): TpSale {
+    const total = Number(data?.total);
+    if (!data?.id || !data.numero || data.total == null || Number.isNaN(total)) {
+      throw new EFaturaError("TP_BAD_RESPONSE", "O Techplace não devolveu os dados do documento", true);
+    }
+    return { id: data.id, numero: data.numero, total };
+  }
+
+  /** POST /integracao/fatura — issues one sale, or returns the one already issued under the same
+   * `numero_externo`. */
+  async issue(body: unknown): Promise<TpResult<TpSale>> {
+    const r = await this.call<TpSale>("POST", "/integracao/fatura", body);
+    return r.ok ? { ok: true, data: this.sale(r.data) } : r;
+  }
+
+  /** GET /integracao/fatura/:numeroExterno — null when Techplace holds no such sale. */
+  async findSale(numeroExterno: string): Promise<TpSale | null> {
+    const r = await this.call<TpSale>("GET", `/integracao/fatura/${encodeURIComponent(numeroExterno)}`);
+    if (r.ok) return this.sale(r.data);
+    if (r.code === "NOT_FOUND") return null;
+    throw new EFaturaError(r.code, r.message, false);
+  }
+
+  /** POST /produto — creates a service as an article. */
+  async registerProduct(body: unknown): Promise<TpResult<{ id: string }>> {
+    const r = await this.call<{ id?: string }>("POST", "/produto", body);
     if (!r.ok) return r;
-    if (!r.data?.faturaId || !r.data.vendaCode) throw new EFaturaError(TECHPLACE_UNCERTAIN, "O Techplace aceitou a venda mas não devolveu o identificador: verifique no Techplace", false);
-    return { ok: true, data: { faturaId: r.data.faturaId, vendaCode: r.data.vendaCode } };
+    if (!r.data?.id) throw new EFaturaError("TP_BAD_RESPONSE", "O Techplace não devolveu o ID do artigo", true);
+    return { ok: true, data: { id: r.data.id } };
   }
 
-  /** POST /produto/registrar — creates a service as a product; Techplace answers with its id once. */
-  async registerProduct(c: TechplaceCreds, body: unknown): Promise<TpResult<{ produtoID: string }>> {
-    const r = await this.call<{ produtoID?: string }>("POST", "/produto/registrar", c, body);
-    if (!r.ok) return r;
-    if (!r.data?.produtoID) throw new EFaturaError("TP_BAD_RESPONSE", "O Techplace não devolveu o ID do produto", true);
-    return { ok: true, data: { produtoID: r.data.produtoID } };
-  }
-
-  /** POST /cliente/sincronizador — creates the fiscal customer (name + NIF) the sale refers to. */
-  syncCustomer(c: TechplaceCreds, body: unknown): Promise<TpResult<unknown>> {
-    return this.call("POST", "/cliente/sincronizador", c, body);
-  }
-
-  /** GET /venda/id — the total Techplace recorded for the sale (null when the answer isn't readable). */
-  async saleTotal(c: TechplaceCreds, faturaId: string): Promise<number | null> {
-    const r = await this.call<{ VALOR_FATURA?: number | string }[]>("GET", `/venda/id?id=${encodeURIComponent(faturaId)}`, c);
-    const v = r.ok && Array.isArray(r.data) ? r.data[0]?.VALOR_FATURA : undefined;
-    return v == null || Number.isNaN(Number(v)) ? null : Number(v);
-  }
-
-  /** The three reference lists an admin copies ids from ("Testar ligação"). */
-  async lookups(c: TechplaceCreds): Promise<{ tipos: TpRow[]; metodos: TpRow[]; condicoes: TpRow[] }> {
-    const [tipos, metodos, condicoes] = await Promise.all(
-      ["/fatura/tipo", "/fatura/metodo/pagamento", "/fatura/condicao/pagamento"].map((p) => this.call<unknown>("GET", p, c))
-    );
-    for (const r of [tipos, metodos, condicoes]) if (!r.ok) throw new EFaturaError(r.code, r.message, false);
+  /** The company the token belongs to, and the ids an admin copies into the settings. */
+  async lookups(): Promise<{ empresa: string; iva: TpRow[]; metodos: TpRow[] }> {
+    type Ref = { id: string; nome: string; taxa?: number };
+    const token = await this.call<{ empresa?: string }>("GET", "/integracao/token");
+    if (!token.ok) throw new EFaturaError(token.code, token.message, false);
+    const refs = await this.call<{ iva?: Ref[]; metodos_pagamento?: Ref[] }>("GET", "/integracao/referencias");
+    if (!refs.ok) throw new EFaturaError(refs.code, refs.message, false);
     return {
-      // every list is copied by record id: the sale route rejects the short code ("FR") as a type
-      tipos: asRows((tipos as { data: unknown }).data, ["ID", "id"], ["DESIG", "DESCR"]),
-      metodos: asRows((metodos as { data: unknown }).data, ["ID", "id"], ["DESIG", "DESCR", "nome", "designacao"]),
-      condicoes: asRows((condicoes as { data: unknown }).data, ["ID", "id"], ["DESIG", "DESCR", "nome", "designacao"]),
+      empresa: token.data?.empresa ?? "",
+      iva: (refs.data?.iva ?? []).map((x) => ({ id: x.id, name: `${x.nome} ${x.taxa ?? 0}%` })),
+      metodos: (refs.data?.metodos_pagamento ?? []).map((x) => ({ id: x.id, name: x.nome })),
     };
   }
 }

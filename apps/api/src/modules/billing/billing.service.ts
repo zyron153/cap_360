@@ -210,7 +210,7 @@ export class BillingService {
         take: limit,
         include: {
           patient: { select: { id: true, fullName: true } },
-          efaturaSubmissions: { where: { purpose: "issue" }, select: { status: true, iud: true, documentTypeCode: true } },
+          efaturaSubmissions: { where: { purpose: "issue" }, select: { status: true, iud: true, externalCode: true, documentTypeCode: true } },
           appointment: { select: { id: true, scheduledAt: true, service: { select: { name: true } } } },
         },
         orderBy: { createdAt: "desc" },

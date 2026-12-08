@@ -3,7 +3,6 @@ process.env.FIELD_ENCRYPTION_KEY = "ab".repeat(32);
 import { EFaturaService } from "./efatura.service";
 import { EncryptionService } from "../../common/services/encryption.service";
 import { EFaturaError } from "./efatura.errors";
-import { TECHPLACE_UNCERTAIN } from "./techplace/techplace-client.service";
 import { FakeDb, type FakeInvoice, type FakeItem } from "./testing/fake-db";
 import type { TechplaceConfig } from "./efatura-config.service";
 
@@ -11,19 +10,13 @@ const enc = new EncryptionService();
 
 const TP: TechplaceConfig = {
   goLiveAt: null,
-  entityId: "ent-1",
-  userId: "usr-1",
-  credentials: { apiKey: "k" },
-  types: { invoice_receipt: "FR", sales_receipt: "TV" },
-  conditionId: "cond-1",
   methods: { cash: "m-cash", vinti4: "m-card" },
   ivaId: "iva-1",
-  unitId: "un-1",
   fallbackProductId: null,
 };
 
 const config = { resolveTechplace: jest.fn(), getView: jest.fn() };
-const techplace = { issue: jest.fn(), registerProduct: jest.fn(), syncCustomer: jest.fn(), saleTotal: jest.fn() };
+const techplace = { issue: jest.fn(), findSale: jest.fn(), registerProduct: jest.fn() };
 const queue = { add: jest.fn() };
 
 let db: FakeDb;
@@ -51,54 +44,61 @@ function invoice(over: Partial<FakeInvoice> = {}, opts: { nif?: string | null } 
   });
 }
 
-const accepted = { ok: true, data: { faturaId: "f-1", vendaCode: "FRAA-1" } };
+const sale = (total = 3000) => ({ id: "f-1", numero: "FR2026-1", total });
+const accepted = (total?: number) => ({ ok: true, data: sale(total) });
+const lost = () => new EFaturaError("TP_NETWORK", "O Techplace não respondeu", true);
 
 beforeEach(() => {
   jest.clearAllMocks();
   db = new FakeDb();
   service = new EFaturaService(db as never, config as never, {} as never, enc, queue as never, techplace as never);
   config.resolveTechplace.mockResolvedValue({ ok: true, enabled: true, config: TP });
-  techplace.syncCustomer.mockResolvedValue({ ok: true, data: {} });
-  techplace.registerProduct.mockResolvedValue({ ok: true, data: { produtoID: "prod-1" } });
-  techplace.issue.mockResolvedValue(accepted);
-  techplace.saleTotal.mockResolvedValue(3000);
+  techplace.registerProduct.mockResolvedValue({ ok: true, data: { id: "prod-1" } });
+  techplace.issue.mockResolvedValue(accepted());
+  techplace.findSale.mockResolvedValue(null);
   queue.add.mockResolvedValue({});
 });
 
 describe("EFaturaService.process on the Techplace transport — issuing", () => {
-  it("reports a paid invoice with NIF as a Fatura-Recibo: customer, product, sale, number kept, accepted", async () => {
+  it("reports a paid invoice with NIF as a Fatura-Recibo: article, sale, number kept, accepted", async () => {
     const inv = invoice();
-    const receipt = db.addSub({ invoiceId: inv.id, purpose: "receipt", paymentId: `pay-${n}` });
+    // the receipt can be processed first, and park, while the sale is still on its way
+    const receipt = db.addSub({ invoiceId: inv.id, purpose: "receipt", paymentId: `pay-${n}`, errorCode: "TECHPLACE_UNSUPPORTED", errorMessage: "trate-o no Techplace" });
     const sub = db.addSub({ invoiceId: inv.id });
 
     await service.process(sub.id);
 
-    expect(techplace.syncCustomer).toHaveBeenCalledWith(TP.credentials, expect.objectContaining({ NIF: "987654321", DESIG: "Maria Paciente", CODIGO_EXT: "987654321" }));
-    expect(techplace.registerProduct).toHaveBeenCalledWith(TP.credentials, expect.objectContaining({ CODIGO_EXT: "CONSULTA", DESIG: "Consulta de Psicologia", produto_servico: "S", iva_ID: "iva-1", unidade_ID: "un-1" }));
+    expect(techplace.registerProduct).toHaveBeenCalledWith({ nome: "Consulta de Psicologia", preco: 3000, iva_id: "iva-1", tipo: "servico", codigo_externo: "CONSULTA" });
     expect(techplace.issue).toHaveBeenCalledTimes(1);
-    expect(techplace.issue.mock.calls[0][1]).toMatchObject({
-      tipoFatura: "FR", estadoPagamento: 2, valorPagamento: 3000, metodoPagamento: "m-cash", cliente_externo: "987654321", CODIGO_EXT: sub.id,
-      produtos: [{ produto_id: "prod-1", qttd: 1, preco_unid: 3000 }],
+    expect(techplace.issue.mock.calls[0][0]).toEqual({
+      numero_externo: sub.id, tipo: "FR", cliente: { nif: "987654321", nome: "Maria Paciente" },
+      linhas: [{ produto_id: "prod-1", quantidade: 1, preco: 3000 }], pagamentos: [{ metodo_id: "m-cash" }], nota: inv.invoiceNumber,
     });
     const row = db.subs.get(sub.id);
-    expect(row).toMatchObject({ status: "accepted", documentTypeCode: 2, externalId: "f-1", externalCode: "FRAA-1", errorCode: null });
+    expect(row).toMatchObject({ status: "accepted", documentTypeCode: 2, externalId: "f-1", externalCode: "FR2026-1", errorCode: null });
     expect(row.acceptedAt).toBeInstanceOf(Date);
-    expect(db.subs.get(receipt.id).status).toBe("not_required"); // the sale already covers the payment
+    expect(db.subs.get(receipt.id)).toMatchObject({ status: "not_required", errorCode: null, errorMessage: null }); // the sale already covers the payment
     expect(inv.items[0].service?.techplaceProductId).toBe("prod-1");
   });
 
-  it("reports a paid invoice without NIF as a Talão de Venda to the walk-in customer, even once it exists", async () => {
-    techplace.syncCustomer.mockResolvedValueOnce({ ok: false, code: "DUPLICATE_ENTRY", message: "Cliente já existe" });
+  it("reports a paid invoice without NIF as a Talão de Venda, with no customer", async () => {
     const inv = invoice({}, { nif: null });
     const sub = db.addSub({ invoiceId: inv.id });
     await service.process(sub.id);
-    const customer = techplace.syncCustomer.mock.calls[0][1];
-    expect(customer).toMatchObject({ DESIG: "Consumidor Final", CODIGO_EXT: "CAP360-CONSUMIDOR-FINAL" });
-    expect(customer).not.toHaveProperty("NIF");
-    const body = techplace.issue.mock.calls[0][1];
-    expect(body.tipoFatura).toBe("TV");
-    expect(body.cliente_externo).toBe("CAP360-CONSUMIDOR-FINAL");
+    const body = techplace.issue.mock.calls[0][0];
+    expect(body.tipo).toBe("TV");
+    expect(body).not.toHaveProperty("cliente");
     expect(db.subs.get(sub.id).documentTypeCode).toBe(3);
+  });
+
+  it("refers to an article that already exists by our service code", async () => {
+    techplace.registerProduct.mockResolvedValueOnce({ ok: false, code: "DUPLICATE_ENTRY", message: "Já existe um artigo" });
+    const inv = invoice();
+    const sub = db.addSub({ invoiceId: inv.id });
+    await service.process(sub.id);
+    expect(techplace.issue.mock.calls[0][0].linhas).toEqual([{ codigo_externo: "CONSULTA", quantidade: 1, preco: 3000 }]);
+    expect(inv.items[0].service?.techplaceProductId).toBeNull();
+    expect(db.subs.get(sub.id).status).toBe("accepted");
   });
 
   it("registers each service once, even when two lines share it, and reuses a stored product id", async () => {
@@ -111,19 +111,19 @@ describe("EFaturaService.process on the Techplace transport — issuing", () => 
       ],
       payments: [{ id: "p", amount: "5000", method: "cash", paidAt: new Date() }],
     });
-    techplace.saleTotal.mockResolvedValueOnce(5000);
+    techplace.issue.mockResolvedValueOnce(accepted(5000));
     await service.process(db.addSub({ invoiceId: inv.id }).id);
     expect(techplace.registerProduct).toHaveBeenCalledTimes(1);
-    expect(techplace.issue.mock.calls[0][1].produtos.map((p: { produto_id: string }) => p.produto_id)).toEqual(["prod-1", "prod-1"]);
+    expect(techplace.issue.mock.calls[0][0].linhas.map((l: { produto_id: string }) => l.produto_id)).toEqual(["prod-1", "prod-1"]);
 
     const again = invoice({ items: [{ id: "c", description: "Consulta", quantity: 1, total: "3000", service: svc({ techplaceProductId: "prod-9" }) }] });
     techplace.registerProduct.mockClear();
     await service.process(db.addSub({ invoiceId: again.id }).id);
     expect(techplace.registerProduct).not.toHaveBeenCalled();
-    expect(techplace.issue.mock.calls[1][1].produtos[0].produto_id).toBe("prod-9");
+    expect(techplace.issue.mock.calls[1][0].linhas[0].produto_id).toBe("prod-9");
   });
 
-  it("sends a health-plan discount line as desconto_financeiro", async () => {
+  it("takes a health-plan discount line off the price, so the total still matches", async () => {
     const inv = invoice({
       total: "2500",
       items: [
@@ -132,9 +132,11 @@ describe("EFaturaService.process on the Techplace transport — issuing", () => 
       ],
       payments: [{ id: "p", amount: "2500", method: "vinti4", paidAt: new Date() }],
     });
-    techplace.saleTotal.mockResolvedValue(2500);
-    await service.process(db.addSub({ invoiceId: inv.id }).id);
-    expect(techplace.issue.mock.calls[0][1]).toMatchObject({ desconto_financeiro: 500, valorPagamento: 2500, metodoPagamento: "m-card" });
+    techplace.issue.mockResolvedValueOnce(accepted(2500));
+    const sub = db.addSub({ invoiceId: inv.id });
+    await service.process(sub.id);
+    expect(techplace.issue.mock.calls[0][0]).toMatchObject({ linhas: [{ produto_id: "prod-1", quantidade: 1, preco: 2500 }], pagamentos: [{ metodo_id: "m-card" }] });
+    expect(db.subs.get(sub.id).status).toBe("accepted");
   });
 
   it("uses the generic product for a line without a service, and stops with a clear message when none is set", async () => {
@@ -147,7 +149,7 @@ describe("EFaturaService.process on the Techplace transport — issuing", () => 
     config.resolveTechplace.mockResolvedValue({ ok: true, enabled: true, config: { ...TP, fallbackProductId: "prod-generic" } });
     await service.retry(inv.id);
     await service.process(sub.id);
-    expect(techplace.issue.mock.calls[0][1].produtos[0].produto_id).toBe("prod-generic");
+    expect(techplace.issue.mock.calls[0][0].linhas[0].produto_id).toBe("prod-generic");
   });
 
   it("stops (not retryable) when the payment method has no Techplace id", async () => {
@@ -173,10 +175,10 @@ describe("EFaturaService.process on the Techplace transport — issuing", () => 
     await service.process(sub.id);
     expect(db.subs.get(sub.id)).toMatchObject({ status: "pending", errorCode: "DISABLED" });
 
-    config.resolveTechplace.mockResolvedValue({ ok: false, enabled: true, missing: ["ID da entidade no Techplace"] });
+    config.resolveTechplace.mockResolvedValue({ ok: false, enabled: true, missing: ["Token de API do Techplace"] });
     await service.process(sub.id);
     expect(db.subs.get(sub.id)).toMatchObject({ status: "error", errorCode: "NOT_CONFIGURED" });
-    expect(db.subs.get(sub.id).errorMessage).toContain("ID da entidade");
+    expect(db.subs.get(sub.id).errorMessage).toContain("Token de API");
     expect(techplace.issue).not.toHaveBeenCalled();
   });
 });
@@ -192,7 +194,7 @@ describe("Techplace transport — sending after the day of payment", () => {
     const inv = invoice({ issuedAt: daysAgo(3), payments: [pay("p", "3000", 3)] }, { nif });
     const sub = db.addSub({ invoiceId: inv.id });
     await service.process(sub.id);
-    expect(techplace.issue.mock.calls[0][1]).toMatchObject({ tipoFatura: type, metodoPagamento: "m-cash" });
+    expect(techplace.issue.mock.calls[0][0]).toMatchObject({ tipo: type, pagamentos: [{ metodo_id: "m-cash" }] });
     expect(db.subs.get(sub.id).status).toBe("accepted");
   });
 
@@ -205,7 +207,7 @@ describe("Techplace transport — sending after the day of payment", () => {
   });
 });
 
-describe("Techplace transport — what it cannot do yet is parked, never silently dropped", () => {
+describe("Techplace transport — what it cannot do is parked, never silently dropped", () => {
   it("parks an unpaid invoice with NIF (a Fatura) as TECHPLACE_UNSUPPORTED", async () => {
     const inv = invoice({ payments: [] });
     const sub = db.addSub({ invoiceId: inv.id });
@@ -224,7 +226,7 @@ describe("Techplace transport — what it cannot do yet is parked, never silentl
 
   it("parks credit notes and void events", async () => {
     const inv = invoice();
-    const primary = db.addSub({ invoiceId: inv.id, status: "accepted", documentTypeCode: 2, externalId: "f-1", externalCode: "FRAA-1" });
+    const primary = db.addSub({ invoiceId: inv.id, status: "accepted", documentTypeCode: 2, externalId: "f-1", externalCode: "FR2026-1" });
     for (const purpose of ["credit_note", "cancel"] as const) {
       const s = db.addSub({ invoiceId: inv.id, purpose, referencesId: primary.id });
       await service.process(s.id);
@@ -252,9 +254,9 @@ describe("Techplace transport — refusals, lost answers and wrong totals", () =
   it("records a refusal as rejected with Techplace's code and message, and a retry sends again", async () => {
     const inv = invoice();
     const sub = db.addSub({ invoiceId: inv.id });
-    techplace.issue.mockResolvedValueOnce({ ok: false, code: "INSUFFICIENT_STOCK", message: "Estoque insuficiente" });
+    techplace.issue.mockResolvedValueOnce({ ok: false, code: "VALIDATION_ERROR", message: "O NIF tem de ter 9 algarismos." });
     await service.process(sub.id);
-    expect(db.subs.get(sub.id)).toMatchObject({ status: "rejected", errorCode: "INSUFFICIENT_STOCK", errorMessage: "Estoque insuficiente", externalId: null });
+    expect(db.subs.get(sub.id)).toMatchObject({ status: "rejected", errorCode: "VALIDATION_ERROR", errorMessage: "O NIF tem de ter 9 algarismos.", externalId: null });
 
     await service.retry(inv.id);
     await service.process(sub.id);
@@ -262,72 +264,38 @@ describe("Techplace transport — refusals, lost answers and wrong totals", () =
     expect(techplace.issue).toHaveBeenCalledTimes(2);
   });
 
-  it("after an answer that never came, waits for a human: no sweep, no stray job, only 'Retentar' resends", async () => {
+  it("resends by itself after an answer that never came, under the same numero_externo", async () => {
     const inv = invoice();
     const sub = db.addSub({ invoiceId: inv.id });
-    techplace.issue.mockRejectedValueOnce(new EFaturaError(TECHPLACE_UNCERTAIN, "O Techplace não respondeu", false));
+    techplace.issue.mockRejectedValueOnce(lost());
 
-    await expect(service.process(sub.id)).resolves.toBeUndefined(); // not rethrown: Bull must not retry it
-    expect(db.subs.get(sub.id)).toMatchObject({ status: "error", errorCode: TECHPLACE_UNCERTAIN });
+    await expect(service.process(sub.id)).rejects.toThrow("não respondeu"); // rethrown: Bull retries
+    expect(db.subs.get(sub.id)).toMatchObject({ status: "error", errorCode: "TP_NETWORK" });
 
     db.subs.get(sub.id).updatedAt = new Date(Date.now() - 3 * 3_600_000);
-    expect(await service.sweep()).toBe(0);
-    expect(queue.add).not.toHaveBeenCalled();
-
-    await service.process(sub.id); // a stray job
-    expect(db.subs.get(sub.id)).toMatchObject({ status: "error", errorCode: TECHPLACE_UNCERTAIN });
-    expect(techplace.issue).toHaveBeenCalledTimes(1);
-
-    expect(await service.retry(inv.id)).toBe(1);
+    expect(await service.sweep()).toBe(1);
     await service.process(sub.id);
-    expect(techplace.issue).toHaveBeenCalledTimes(2);
+    expect(techplace.issue.mock.calls[1][0].numero_externo).toBe(techplace.issue.mock.calls[0][0].numero_externo);
     expect(db.subs.get(sub.id).status).toBe("accepted");
   });
 
-  it("a total Techplace recorded differently stops the sale for a human — and never POSTs it again", async () => {
+  it("a total Techplace recorded differently stops the sale for a human, who is the only way back", async () => {
     const inv = invoice();
     const sub = db.addSub({ invoiceId: inv.id });
-    techplace.saleTotal.mockResolvedValueOnce(3450);
+    techplace.issue.mockResolvedValueOnce(accepted(3450));
 
     await service.process(sub.id);
-    expect(db.subs.get(sub.id)).toMatchObject({ status: "error", errorCode: "TECHPLACE_TOTAL_MISMATCH", externalId: "f-1", externalCode: "FRAA-1" });
+    expect(db.subs.get(sub.id)).toMatchObject({ status: "error", errorCode: "TECHPLACE_TOTAL_MISMATCH", externalId: "f-1", externalCode: "FR2026-1" });
     expect(db.subs.get(sub.id).errorMessage).toContain("3450");
 
     db.subs.get(sub.id).updatedAt = new Date(Date.now() - 3 * 3_600_000);
     expect(await service.sweep()).toBe(0);
 
-    techplace.saleTotal.mockResolvedValueOnce(3000); // the admin fixed the sale in Techplace
+    techplace.findSale.mockResolvedValueOnce(sale(3000)); // the admin fixed the sale in Techplace
     await service.retry(inv.id);
     await service.process(sub.id);
     expect(db.subs.get(sub.id)).toMatchObject({ status: "accepted", errorCode: null });
     expect(techplace.issue).toHaveBeenCalledTimes(1);
-  });
-
-  it("accepts the sale when Techplace's answer about the total cannot be read", async () => {
-    const inv = invoice();
-    const sub = db.addSub({ invoiceId: inv.id });
-    techplace.saleTotal.mockResolvedValueOnce(null);
-    await service.process(sub.id);
-    expect(db.subs.get(sub.id).status).toBe("accepted");
-  });
-
-  it("without read access, issues the sale once and flags the total as unchecked", async () => {
-    const inv = invoice();
-    const sub = db.addSub({ invoiceId: inv.id });
-    techplace.saleTotal.mockRejectedValueOnce(new EFaturaError("TP_UNAUTHORIZED", "recusado (401)", false));
-    await service.process(sub.id);
-    expect(db.subs.get(sub.id)).toMatchObject({ status: "accepted", errorCode: "TECHPLACE_TOTAL_UNCHECKED", externalId: "f-1" });
-    expect(techplace.issue).toHaveBeenCalledTimes(1);
-  });
-
-  it("rethrows a retryable network failure so the queue retries, and the retry finishes the job", async () => {
-    const inv = invoice();
-    const sub = db.addSub({ invoiceId: inv.id });
-    techplace.registerProduct.mockRejectedValueOnce(new EFaturaError("TP_NETWORK", "Sem ligação ao Techplace", true));
-    await expect(service.process(sub.id)).rejects.toThrow("Sem ligação");
-    expect(db.subs.get(sub.id)).toMatchObject({ status: "error", errorCode: "TP_NETWORK" });
-    await service.process(sub.id);
-    expect(db.subs.get(sub.id).status).toBe("accepted");
   });
 
   it("refuses a sum of lines that is not the invoice total", async () => {
@@ -339,14 +307,37 @@ describe("Techplace transport — refusals, lost answers and wrong totals", () =
   });
 });
 
-describe("EFaturaService.planVoid with a sale that may exist in Techplace", () => {
-  it("does not forget a sale whose answer was lost: it asks for a human instead of cancelling locally", async () => {
+describe("cancelling an invoice whose sale may exist in Techplace", () => {
+  const sent = async () => {
     const inv = invoice();
-    const sub = db.addSub({ invoiceId: inv.id, status: "error", errorCode: TECHPLACE_UNCERTAIN, submittedAt: new Date() });
+    const sub = db.addSub({ invoiceId: inv.id });
+    techplace.issue.mockRejectedValueOnce(lost());
+    await expect(service.process(sub.id)).rejects.toThrow();
     const ids = await service.planVoid(db as never, inv.id, "engano", false);
-    expect(ids).toHaveLength(1);
-    expect(db.subs.get(sub.id).status).toBe("error");
-    expect(db.subs.get(ids[0])).toMatchObject({ purpose: "cancel", referencesId: sub.id });
+    inv.status = "cancelled";
+    expect(ids).toHaveLength(1); // not forgotten locally
+    return { sub, voidId: ids[0] };
+  };
+
+  it("keeps the sale, and the void for a human, when the lookup finds it", async () => {
+    const { sub, voidId } = await sent();
+    techplace.findSale.mockResolvedValueOnce(sale());
+    await service.process(sub.id);
+    expect(db.subs.get(sub.id)).toMatchObject({ status: "accepted", externalCode: "FR2026-1" });
+    await service.process(voidId);
+    expect(db.subs.get(voidId)).toMatchObject({ status: "pending", errorCode: "TECHPLACE_UNSUPPORTED" });
+    expect(techplace.issue).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels both, without sending, when Techplace never received it", async () => {
+    const { sub, voidId } = await sent();
+    await service.process(sub.id);
+    expect(techplace.findSale).toHaveBeenCalledWith(sub.id);
+    expect(db.subs.get(sub.id).status).toBe("cancelled");
+    db.subs.get(voidId).references = db.subs.get(sub.id);
+    await service.process(voidId);
+    expect(db.subs.get(voidId).status).toBe("cancelled");
+    expect(techplace.issue).toHaveBeenCalledTimes(1);
   });
 
   it("a sale that was refused never reached Techplace and is cancelled locally", async () => {

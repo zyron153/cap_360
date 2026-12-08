@@ -1,18 +1,7 @@
 import request from "supertest";
 import { INestApplication } from "@nestjs/common";
 import { PrismaService } from "../../src/prisma/prisma.service";
-import { createBookableDoctor, createTestApp } from "./setup";
-
-/** ~3 weeks out, nudged off any weekend — same reasoning as booking-conflict.integration-spec.ts's
- * own helper: clear of business-hours/availability rejections a same-day or weekend slot could hit. */
-function futureWeekdaySlot(hour: number, daysOut = 21): Date {
-  const d = new Date();
-  d.setDate(d.getDate() + daysOut);
-  if (d.getDay() === 6) d.setDate(d.getDate() + 2); // Sat -> Mon
-  if (d.getDay() === 0) d.setDate(d.getDate() + 1); // Sun -> Mon
-  d.setHours(hour, 0, 0, 0);
-  return d;
-}
+import { createBookableDoctor, createTestApp, futureOpenSlot } from "./setup";
 
 describe("Health Plans — renewal (integration)", () => {
   let app: INestApplication;
@@ -168,7 +157,7 @@ describe("Health Plans — renewal (integration)", () => {
       planIds.push(plan.body.id);
       expect(plan.body.sessionsRemaining).toBe(2);
 
-      const scheduledAt = futureWeekdaySlot(10);
+      const scheduledAt = await futureOpenSlot(prisma, 10, 21);
       const appt = await request(app.getHttpServer())
         .post("/v1/appointments")
         .send({ patientId: sessionPatientId, staffId, serviceId, scheduledAt: scheduledAt.toISOString(), source: "web" })

@@ -16,6 +16,9 @@ x-api-env: &api-env
   SENTRY_DSN: ${SENTRY_DSN:-}
   # CID-11 diagnosis is off unless the stack's .env says CID11_ENABLED=true (Docs/DEPLOYMENT.md §0.1).
   CID11_ENABLED: ${CID11_ENABLED:-false}
+  # e-Fatura transport: "dnre" (default) or "techplace", which needs the company's API token.
+  EFATURA_PROVIDER: ${EFATURA_PROVIDER:-dnre}
+  TECHPLACE_TOKEN: ${TECHPLACE_TOKEN:-}
 
 services:
   postgres:

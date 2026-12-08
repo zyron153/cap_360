@@ -123,47 +123,32 @@ See `PERFORMANCE_UPGRADES.md` for the full list.
 - [x] Overdue-invoice detection — a pre-existing weekly job already emailed a digest of overdue invoices, but nothing ever set that status; it now marks `issued`/`partially_paid` invoices past `dueDate` as `overdue` first
 - [~] E-Fatura direct integration with DNRE (`modules/M6a-efatura-direct-integration.md`): signed XML (XAdES-BES), OAuth2 + PKCE, FTE/FRE/TVE + RCE per payment, FDC/NCE voids, gap-free numbering, sweeper — validated against the official XSD and sample documents; **not yet exercised on Homologação**, offline/contingency mode not implemented, IVA/exemption treatment to confirm with the accountant — **may be replaced by the Techplace transport below**
 - [~] **E-Fatura through Techplace** (`modules/M6b-efatura-techplace.md`; api.techplace.cv, a CV invoicing vendor that reports to
-  DNRE for us) — phase 1 built 2026-10-06 behind `EFATURA_PROVIDER=techplace` (default `dnre`, so nothing changes until it is set);
-  replaces DNRE-direct only after Gate B. **Probed live 2026-12-01: no sale accepted yet** (HTTP 500). Its public API has no credit note, void,
-  DNRE status/IUD, QR or webhook, and `/fatura/sincronizador` records one full payment only.
-  - [x] Phase 1: Fatura-Recibo / Talão de Venda issue path, customer + product registration, unpaid Faturas / receipts / credit
-    notes / voids parked as `TECHPLACE_UNSUPPORTED`, total read back from `GET /venda/id`, a lost answer is never auto-resent
-    (`TECHPLACE_UNCERTAIN`), settings card + "Testar ligação", tests (mapper, client, service)
-  - [x] Live probe (2026-12-01) and the fixes it forced: `tipoFatura` is the type's record id, a sale without a NIF goes to a
-    "Consumidor Final" customer, the login is optional (`TECHPLACE_TOTAL_UNCHECKED` when the total cannot be read back)
-  - [ ] **Techplace: `/fatura/sincronizador` answers HTTP 500** — send the drafted message (500, API login, unauthenticated
-    write routes, DNRE setup)
-  - [x] Rehearsal from the CAP360 screens (2026-12-01): works up to Techplace's 500
-  - [x] A retry on a later day no longer treats a paid invoice as unpaid
-  - [ ] Run one real invoice from the CAP360 screens once the 500 is solved
-  - [ ] A late send is dated the day it is sent: ask Techplace for a sale-date field, confirm with the accountant
-  - [ ] **Send the 14 questions to Techplace** — Gmail draft to techplace.cv@gmail.com saved 2026-10-07, not sent when this was
-    written. 1–8 block the first live sale, 11 blocks Gate B
-  - [ ] Get a Techplace test entity + credentials (API key and/or login, entity id, user id, `FR`/`TV` codes, payment-method and
-    condition ids, IVA/unit ids); issue one Fatura-Recibo and one Talão on it, and confirm the four assumptions the code makes:
-    `preco_unid` tax-inclusive, `desconto_financeiro` an amount, `cliente_externo` = the patient's NIF, one payment method per sale
-  - [x] **Create the e-Fatura series for CAPCV on the clinic's PE account (efatura.cv) and enter it in Ilhapay
-    (`Nº de Série`)** — until then Ilhapay refuses to create any document ("definir uma série … conta no portal PE"). Checked
-    2026-10-08 (`ilhapay.techplace.cv`, login `atendimento.psi`, read-only; see M6b): the PE account is still needed, so
-    Techplace does **not** remove that step. Series 2026 exists since 2026-12-01; LED code and access credentials are still
-    empty, so nothing reaches DNRE. Still open (Q1): does the clinic also need its own ICP-CV certificate?
-  - [ ] Get the API side of CAPCV from Techplace: an api-key or CAIXA operator user + the entity/user uuids (the Ilhapay login
-    is rejected by `api.techplace.cv/auth`), and confirm a sale posted to the API shows up in Ilhapay (credit notes, receipts
-    and debit notes exist in the Ilhapay UI but not in the public API — Q11)
-  - [ ] Phase 2: bring the DNRE outcome back (IUD, QR, PDF) by polling or a signed webhook (Q3); until then a sale reads
-    "Emitida", not "Autorizada"
-  - [ ] Phase 2: unpaid Fatura + one receipt per later payment without an open cash-register session (Q10)
-  - [ ] **Gate B:** credit note + void against Techplace (Q11); until then voiding a sale already reported is done by hand in
-    Techplace (the void parks as `TECHPLACE_UNSUPPORTED`)
+  DNRE for us) — behind `EFATURA_PROVIDER=techplace` (default `dnre`, so nothing changes until it is set); replaces
+  DNRE-direct only after Gate B. Moved to the token API (`/integracao/*`) 2026-12-04.
+  - [x] Issue path: Fatura-Recibo / Talão de Venda, article registration, unpaid Faturas / receipts / credit notes /
+    voids parked as `TECHPLACE_UNSUPPORTED`, safe automatic resend (`numero_externo`), total check, settings card +
+    "Testar ligação", tests (mapper, client, service)
+  - [x] Live test (2026-12-04): test Fatura-Recibo FR2026-1 issued with the company token, read back, resend not duplicated
+  - [x] FR2026-1 checked in Ilhapay (2026-12-05): visible, but "Não enviado" to DNRE
+  - [x] End-to-end test from the screens (2026-12-05): appointment → payment → FR2026-2 in Techplace → Financeiro;
+    again as a Talão (2026-12-07, TV2026-1): no customer, article by `codigo_externo`
+  - [ ] **Before production:** fill LED code, OAuth Client ID and Secret in Ilhapay (empty on 2026-12-05) and choose the
+    repository; Techplace then forwards to DNRE automatically (older unsent documents stay unsent)
+  - [x] Deployed to staging 2026-12-04 (`93b4577`); the API container has the token and Techplace accepts it
+  - [ ] Set `EFATURA_PROVIDER=techplace` on staging, fill in the Techplace card, and issue one
+    Fatura-Recibo and one Talão from the CAP360 screens — real documents in the real company. The flow itself is
+    verified by the e2e above; this checks staging's own settings
+  - [ ] Accountant: net line prices instead of a discount line for health plans; a late send is dated the day it is sent
+  - [ ] Send Techplace the open questions (draft `Docs/EFATURA_TECHPLACE_EMAIL.md`, kept out of git); ask how to
+    handle the test documents FR2026-1, FR2026-2, TV2026-1 and delete the test articles
+  - [ ] Phase 2: DNRE outcome back (IUD, QR, PDF); until then a sale reads "Emitida", not "Autorizada"
+  - [ ] Phase 2: unpaid Fatura + receipts, once the API takes receipts
+  - [ ] **Gate B:** credit note + void through the API; until then voiding a reported sale is done by hand in Ilhapay
   - [ ] After Gate B: delete DNRE-direct (`dfe/`, `efatura-auth|client.service.ts`, `test/fixtures/efatura-xsd`, the DNRE config
     fields and settings UI, `efatura_counters`, the signed-XML columns, the `EFATURA_PROVIDER` switch), check prod holds no
     fiscal data first, and rewrite `M6a` into the Techplace module doc
-  - [ ] Data protection: a data-processing agreement with Techplace (Q14) — it becomes a processor of patient name, NIF and
+  - [ ] Data protection: a data-processing agreement with Techplace — it becomes a processor of patient name, NIF and
     service names; reflect it in `SECURITY.md` §7 (patient data privacy) and its "e-Fatura credentials" section
-  - [ ] Known limit: if product registration answers "already exists" the product id cannot be read back — set
-    `services.techplaceProductId` by hand, and add a lookup once Techplace documents one
-  - [ ] Before enabling anywhere: set `EFATURA_PROVIDER=techplace` (+ optional `TECHPLACE_BASE_URL`) in the API env — the
-    `20261007000000_efatura_techplace` migration is already on dev and staging (see M7 note below)
 - [x] Price-override visibility (logged when an admin bills at a price other than the catalogue) + admin-only RBAC gate on who can override
 - [x] Financeiro module (not in the original design): Despesas (expenses, approval workflow, receipt upload), Entradas (manual income), Overview (`GET /financeiro/summary`)
 - [x] Financeiro Overview niche additions: receivables (outstanding/overdue invoices, a current snapshot), revenue by payer type (private vs. health-plan/company), revenue by service, no-show financial impact — all read from existing `Invoice`/`InvoiceItem`/`Appointment` data, no new tables
