@@ -129,13 +129,18 @@ See `PERFORMANCE_UPGRADES.md` for the full list.
     voids parked as `TECHPLACE_UNSUPPORTED`, safe automatic resend (`numero_externo`), total check, settings card +
     "Testar ligação", tests (mapper, client, service)
   - [x] Live test (2026-12-04): test Fatura-Recibo FR2026-1 issued with the company token, read back, resend not duplicated
-  - [ ] Check FR2026-1 in Ilhapay (visible? "Doc. Fiscais Eletrónico" sent to DNRE?)
+  - [x] FR2026-1 checked in Ilhapay (2026-12-05): visible, but "Não enviado" to DNRE
+  - [x] End-to-end test from the screens (2026-12-05): appointment → payment → FR2026-2 in Techplace → Financeiro;
+    again as a Talão (2026-12-07, TV2026-1): no customer, article by `codigo_externo`
+  - [ ] **Before production:** fill LED code, OAuth Client ID and Secret in Ilhapay (empty on 2026-12-05) and choose the
+    repository; Techplace then forwards to DNRE automatically (older unsent documents stay unsent)
   - [x] Deployed to staging 2026-12-04 (`93b4577`); the API container has the token and Techplace accepts it
   - [ ] Set `EFATURA_PROVIDER=techplace` on staging, fill in the Techplace card, and issue one
-    Fatura-Recibo and one Talão from the CAP360 screens — real documents in the real company. Verifies `/produto`,
-    a Talão without customer and a UUID `numero_externo`
+    Fatura-Recibo and one Talão from the CAP360 screens — real documents in the real company. The flow itself is
+    verified by the e2e above; this checks staging's own settings
   - [ ] Accountant: net line prices instead of a discount line for health plans; a late send is dated the day it is sent
-  - [ ] Send Techplace the open questions (M6b); delete or credit the test records in Ilhapay
+  - [ ] Send Techplace the open questions (draft `Docs/EFATURA_TECHPLACE_EMAIL.md`, kept out of git); ask how to
+    handle the test documents FR2026-1, FR2026-2, TV2026-1 and delete the test articles
   - [ ] Phase 2: DNRE outcome back (IUD, QR, PDF); until then a sale reads "Emitida", not "Autorizada"
   - [ ] Phase 2: unpaid Fatura + receipts, once the API takes receipts
   - [ ] **Gate B:** credit note + void through the API; until then voiding a reported sale is done by hand in Ilhapay

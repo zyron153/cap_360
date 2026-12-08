@@ -7,7 +7,7 @@ import { format } from "date-fns";
 import { pt } from "date-fns/locale";
 import { Plus, Receipt, ChevronLeft, ChevronRight, TrendingUp, AlertCircle, Clock, Shield } from "lucide-react";
 import type { Invoice, PaginatedResponse, EFaturaStatus, EFaturaSubmission } from "@cap/types";
-import { EFATURA_META, WAITING_REASON, docLabel } from "../../../lib/efatura";
+import { EFATURA_META, WAITING_REASON, docLabel, statusLabel } from "../../../lib/efatura";
 import { Modal } from "../../../components/ui/modal";
 import { useMessage } from "../../../components/ui/message-handler";
 import { usePermissions } from "../hooks/use-permissions";
@@ -17,7 +17,7 @@ import { InvoiceDetailBody } from "./InvoiceDetailBody";
 type InvoiceRow = Invoice & {
   patient: { fullName: string | null };
   // the invoice's own fiscal document (FTE/FRE/TVE), when it is reported to DNRE
-  efaturaSubmissions?: { status: EFaturaStatus; iud: string | null; documentTypeCode: number | null }[];
+  efaturaSubmissions?: ListedSubmission[];
   appointment?: { id: string; scheduledAt: string; service: { name: string } } | null;
 };
 
@@ -62,11 +62,12 @@ const CARD = "bg-white rounded-[16px] border border-dim-200 shadow-[0_1px_4px_rg
 
 const inputCls = "w-full border border-dim-200 rounded-[10px] px-3.5 py-2.5 text-[13px] text-dim-900 placeholder:text-dim-400 bg-white focus:outline-none focus:border-brand-500 focus:shadow-[0_0_0_3px_rgba(19,163,163,.12)] transition-all shadow-[0_1px_2px_rgba(0,0,0,.05)]";
 
-type ListedSubmission = { status: EFaturaStatus; iud: string | null; documentTypeCode: number | null };
+type ListedSubmission = { status: EFaturaStatus; iud: string | null; externalCode: string | null; documentTypeCode: number | null };
 
 function EFaturaBadge({ sub }: { sub: ListedSubmission }) {
   const meta = EFATURA_META[sub.status] ?? EFATURA_META.pending;
-  const title = sub.iud ? `${docLabel({ purpose: "issue", documentTypeCode: sub.documentTypeCode })} · ${meta.label} · ${sub.iud}` : `e-Fatura: ${meta.label}`;
+  const number = sub.iud ?? sub.externalCode;
+  const title = number ? `${docLabel({ purpose: "issue", documentTypeCode: sub.documentTypeCode })} · ${statusLabel(sub)} · ${number}` : `e-Fatura: ${statusLabel(sub)}`;
   return (
     <span title={title} className="inline-flex items-center gap-1">
       <Shield className="w-3 h-3 text-dim-400" />
@@ -181,7 +182,7 @@ function FaturaPreviewModal({ invoiceId, onClose }: { invoiceId: string | null; 
               {meta ? (
                 <p className="inline-flex items-center gap-1.5 justify-end text-dim-800 font-semibold">
                   <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
-                  {meta.label}
+                  {statusLabel(submission!)}
                 </p>
               ) : (
                 <p className="text-dim-400 font-semibold">Não comunicada</p>

@@ -45,11 +45,48 @@ unlisted IP with a field-validation 400, not 401/403.
 - Token accepted from a developer PC and from the staging VPS; lookups; categories (empty).
 - Test Fatura-Recibo **FR2026-1** (100 CVE, cash, existing test customer and article): 201, `total` 100; read back;
   resend returned the same document (`repetido: true`).
+- In Ilhapay (screenshot, 2026-12-05): FR2026-1 is listed under CAPCV, 100,00, paid, **"Doc. Fiscais Eletrónico:
+  Não enviado"** — issuing through the API did not send it to DNRE. The likely reason is the missing LED and
+  credentials (above; not re-checked). **CAP360 cannot see this**: it shows "Emitida" either way.
 - The CAP360 client itself: lookups, reading FR2026-1, `NOT_FOUND`, and the token being accepted on `/produto`
   (empty body).
 
-**Not verified:** creating an article with `/produto`; a line by `codigo_externo`; a Talão with no customer; a UUID
-as `numero_externo`; how FR2026-1 shows in Ilhapay and whether it reached DNRE.
+**End-to-end from the screens (2026-12-05, passed):** appointment → check-in → consultation started, recorded and
+concluded → draft invoice → cash payment → **FR2026-2** (100 CVE, for CAP360's INV-2026-0008) → same sale read at
+Techplace → listed in Financeiro → *Entradas* and in the invoice list. This verified creating an article with
+`/produto` and a UUID `numero_externo`. It found, and this change fixes, the invoice list and preview calling the
+sale "Autorizada", and a covered receipt keeping a stale "trate-o no Techplace" message (unit-tested; the e2e was
+not re-run after the fix).
+
+**Second run, as a Talão (2026-12-07, passed):** a patient without NIF → **TV2026-1** (100 CVE) with no customer.
+On its fresh database the service was registered again, Techplace answered "already exists", and the line went by
+`codigo_externo`: that path is verified too. It also checked both fixes above (receipt settled with no message;
+the list says "Emitida").
+
+**Not verified:** any DNRE outcome (nothing is sent until Ilhapay is configured).
+
+## DNRE setup in Ilhapay (read 2026-12-05)
+
+*Dados da Empresa:* Repositório **Teste**, **Código LED, OAuth Client ID and Client Secret empty**, no *Modo Emissão*
+chosen; series 2026 exists. *Estado dos DFE*: while LED/credentials are missing, documents are not communicated
+and stay "Por enviar". Per the clinic (2026-12-05): once configured, Techplace forwards to DNRE automatically, and
+the older unsent documents are not sent.
+
+## End-to-end test
+
+`apps/web/e2e/techplace-flow.spec.ts`, skipped unless `TECHPLACE_E2E=1` (`TECHPLACE_E2E_KIND=TV` for a Talão de Venda).
+**Each run issues a real, permanent document**, and forwarding is automatic once Ilhapay is configured: check the repository is not *Principal*
+first. Run it against a throwaway stack, so nothing else in the dev database gets reported:
+
+1. A new Redis (`docker run -d --rm -p 6390:6379 redis:7-alpine`) and database (`createdb` in the dev Postgres,
+   `prisma migrate deploy`, `db:seed`, both with `DATABASE_URL` pointing at it).
+2. API: `tsc --outDir dist-verify`, then `node dist-verify/main` with that `DATABASE_URL`, `REDIS_PORT=6390`,
+   `API_PORT=4100`, `EFATURA_PROVIDER=techplace` (`TECHPLACE_TOKEN` comes from `apps/api/.env`).
+3. Web: `API_INTERNAL_URL=http://localhost:4100 next dev --port 63205`.
+4. `TECHPLACE_E2E=1 E2E_API=http://localhost:4100/v1 E2E_WEB=http://localhost:63205 TECHPLACE_TOKEN=… npx playwright test techplace-flow`
+5. Stop both, drop the database, remove `dist-verify` and the Redis container.
+
+The test turns reporting on (VAT rate **NA**, a test value only) and restores the previous settings afterwards.
 
 ## What the code does
 
@@ -93,7 +130,7 @@ without a service. *Testar ligação* shows the company and lists the ids.
 
 1. Credit notes, receipts (RC) and cancellation through the integration API — the token already has the permissions.
 2. DNRE outcome of a sale (IUD, authorized/rejected) and the QR/PDF the patient must receive.
-3. Does a document issued through the API go to DNRE under the clinic's series and LED? Is there a test company?
+3. Who supplies the OAuth Client ID/Secret and which LED should the clinic create? Is there a test company?
 4. A discount field and a sale-date field (a send retried after an outage is dated the day it is sent).
 5. The old write routes should reject unauthenticated requests before validating fields.
 6. Restrict the token to the server's IP and to the permissions CAP360 needs (FR, TV, articles).

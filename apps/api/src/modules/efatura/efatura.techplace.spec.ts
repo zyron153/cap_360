@@ -62,7 +62,8 @@ beforeEach(() => {
 describe("EFaturaService.process on the Techplace transport — issuing", () => {
   it("reports a paid invoice with NIF as a Fatura-Recibo: article, sale, number kept, accepted", async () => {
     const inv = invoice();
-    const receipt = db.addSub({ invoiceId: inv.id, purpose: "receipt", paymentId: `pay-${n}` });
+    // the receipt can be processed first, and park, while the sale is still on its way
+    const receipt = db.addSub({ invoiceId: inv.id, purpose: "receipt", paymentId: `pay-${n}`, errorCode: "TECHPLACE_UNSUPPORTED", errorMessage: "trate-o no Techplace" });
     const sub = db.addSub({ invoiceId: inv.id });
 
     await service.process(sub.id);
@@ -76,7 +77,7 @@ describe("EFaturaService.process on the Techplace transport — issuing", () => 
     const row = db.subs.get(sub.id);
     expect(row).toMatchObject({ status: "accepted", documentTypeCode: 2, externalId: "f-1", externalCode: "FR2026-1", errorCode: null });
     expect(row.acceptedAt).toBeInstanceOf(Date);
-    expect(db.subs.get(receipt.id).status).toBe("not_required"); // the sale already covers the payment
+    expect(db.subs.get(receipt.id)).toMatchObject({ status: "not_required", errorCode: null, errorMessage: null }); // the sale already covers the payment
     expect(inv.items[0].service?.techplaceProductId).toBe("prod-1");
   });
 

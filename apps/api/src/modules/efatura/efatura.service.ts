@@ -418,7 +418,7 @@ export class EFaturaService {
       if (settled) {
         await tx.eFaturaSubmission.updateMany({
           where: { invoiceId: inv.id, purpose: "receipt", status: { in: ["pending", "error"] } },
-          data: { status: "not_required" },
+          data: { status: "not_required", errorCode: null, errorMessage: null },
         });
       }
     });
@@ -742,7 +742,7 @@ export class EFaturaService {
   private async finishTechplace(sub: Sub, sale: TpSale, totalCents: number): Promise<void> {
     await this.prisma.eFaturaSubmission.update({ where: { id: sub.id }, data: { externalId: sale.id, externalCode: sale.numero.slice(0, 50) } });
     // Paid in full → the sale already covers every payment: receipt rows are redundant.
-    await this.prisma.eFaturaSubmission.updateMany({ where: { invoiceId: sub.invoiceId, purpose: "receipt", status: { in: ["pending", "error"] } }, data: { status: "not_required" } });
+    await this.prisma.eFaturaSubmission.updateMany({ where: { invoiceId: sub.invoiceId, purpose: "receipt", status: { in: ["pending", "error"] } }, data: { status: "not_required", errorCode: null, errorMessage: null } });
     if (toCents(sale.total) !== totalCents) {
       throw new EFaturaError(
         "TECHPLACE_TOTAL_MISMATCH",
